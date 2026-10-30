@@ -5,7 +5,7 @@ loadEnv();
 
 const config = {
   node_env: optionalEnv("NODE_ENV", "development"),
-  serviceName: optionalEnv("SERVICE_NAME", "auth-service"),
+  serviceName: optionalEnv("SERVICE_NAME", "identity-service"),
   port: Number(process.env.PORT) || 5000,
 
   redis: {

@@ -41,7 +41,7 @@ Full list available in `.env.example`.
 
 ```bash
 # From monorepo root
-pnpm dev --filter=auth-service
+pnpm dev --filter=identity-service
 ```
 
 ## Prisma
@@ -49,13 +49,13 @@ pnpm dev --filter=auth-service
 Generate Prisma client after schema changes:
 
 ```bash
-pnpm --filter=auth-service exec prisma generate
+pnpm --filter=identity-service exec prisma generate
 ```
 
 Run migrations:
 
 ```bash
-pnpm --filter=auth-service exec prisma migrate dev
+pnpm --filter=identity-service exec prisma migrate dev
 ```
 
 ## API Endpoints
