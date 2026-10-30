@@ -4,18 +4,31 @@ Formerly ClassyShop — never use old name in code/docs/commits.
 
 ## Stack & Shape
 
-3 frontends: Next.js customer storefront (SSR-first, SEO/perf-critical), React
-seller + admin dashboards (client-heavy). Backend: Node/TS microservices — auth,
-user, notification, gateway, shop (+more). Turborepo: `apps/`, `services/`,
-`packages/`, `infrastructure/`, `docs/adr/`. Free-tier only, no card on file:
-Neon/Aiven Postgres, Aiven Kafka (5-topic cap), Upstash Redis (shared), Resend,
-Render.
+2 frontends: Next.js customer storefront (SSR-first, SEO/perf-critical) and one
+React dashboard for sellers + admins (client-heavy, role-based routes).
+Backend: Node/TS microservices, REST APIs —
+
+- `api-gateway`: only public entrypoint
+- `identity-service`: auth, users, roles, admin ops, central DLQ storage
+- `notification-service`: Kafka consumer, email via Resend
+- `catalog-service`: shops, products, reviews
+- `order-service`: cart, orders, inventory, payments
+
+Turborepo: `apps/`, `services/`, `packages/`, `docs/adr/`.
+Free-tier only, no card on file: Aiven Postgres (one instance, one database per
+service), Aiven Kafka (5-topic cap), MongoDB Atlas M0, Upstash Redis (shared),
+Resend, Render.
 
 ## Architecture (non-negotiable)
 
 - No cross-service DB reads — API calls or Kafka events only.
-- **user-service** = source of truth for user state; auth-service holds a
-  read-only replica via Kafka outbox.
+- **identity-service** owns all user and auth state (credentials, profiles,
+  roles, sessions). There is no separate user replica anywhere.
+- **order-service** owns orders, inventory, and payments. Payments live in their
+  own module and database schema, written in the same DB transaction as the
+  order and stock change. Payment code never leaks outside that module.
+- Only `api-gateway` is public. Downstream services accept calls only from the
+  gateway or other services, via signed internal requests (see Security).
 - Domain logic never imports Express/Prisma/Kafka/vendor SDKs directly — adapter
   layer + interface only.
 - Shared packages only when 2+ services actually consume them — justify in one
@@ -25,6 +38,12 @@ Render.
   from that config (Redis, Prisma, Kafka clients — anything with a connection
   lifecycle / connect-disconnect). A file that calls `createXClient()` and
   exports a live instance belongs in `lib/`, never `config/`.
+- `src/repositories/` holds entity-specific data access (direct Prisma calls
+  scoped to one model). `src/utils/` holds generic, entity-agnostic helpers.
+  A file that queries a Prisma model belongs in `repositories/`, never `utils/`.
+- Aiven free Postgres allows 20 connections total, shared by every service
+  database. Prisma pool `max` is 3 per service — raise it only after checking
+  total connections across all services.
 - When multiple valid solutions exist, prefer the simplest one that meets the
   requirement — do not add abstraction, configuration, or indirection for
   hypothetical future needs. If a simpler pattern already used elsewhere in
@@ -35,45 +54,71 @@ Render.
 ## Security
 
 Zod validation at every external boundary (HTTP + Kafka payloads). Bcrypt
-passwords, never logged/stored plaintext. Short-lived JWT + refresh rotation.
-Redis sliding-window rate limits on public auth/notification endpoints. Rate
-limiter fails OPEN on Redis errors (connection drop, timeout) — logs the
-failure and allows the request through; rate limiting is a protective layer,
-not a security boundary, and should never block core traffic due to a
-transient Redis issue. Helmet + CORS locked to known origins in prod. Escape
-all HTML/template interpolation. Secrets only in env vars, never
-logs/commits/bundles. Every protected endpoint: authenticated → authorized →
-ownership-checked (no IDOR). Destructive ops (force-push, reset --hard,
-DROP/TRUNCATE, prod mutation, Redis flush) — explicit approval + rollback
-plan, every time.
+passwords, never logged/stored plaintext. Short-lived JWT access tokens.
+Refresh tokens live in Redis (`auth:refresh:<credentialId>:<familyId>`), stored
+as hashes only, rotated atomically (Lua), and reuse of a rotated token revokes
+the whole family. OTPs are stored hashed (HMAC), single-use, attempt-limited,
+short TTL.
+
+Redis sliding-window rate limits on public auth endpoints and on per-recipient
+email sends. Rate limiter fails OPEN on Redis errors (connection drop, timeout)
+— logs the failure and allows the request through; rate limiting is a protective
+layer, not a security boundary, and should never block core traffic due to a
+transient Redis issue.
+
+Internal service-to-service calls use HMAC signatures over method + path +
+timestamp + body with a short validity window, compared with `timingSafeEqual`.
+Every non-public endpoint requires a valid signature.
+
+Account deletion is soft delete with `deletedAt` and `deletedBy` (SELF | ADMIN).
+Self-deleted accounts: owner may restore within 30 days via email OTP. Admin
+may restore within 60 days. After 60 days nobody can restore. Admin deletes
+cannot be restored by the owner. Deleting revokes all refresh token families.
+The login response reveals "deleted" only after a correct password. Permanent
+removal anonymizes personal data and keeps order and payment records.
+
+Helmet + CORS locked to known origins in prod (gateway only; downstream
+services are not browser-facing). Escape all HTML/template interpolation.
+Secrets only in env vars, never logs/commits/bundles. Every protected endpoint:
+authenticated → authorized → ownership-checked (no IDOR); owners act on
+themselves via `/me` routes with the id taken from the JWT, never from the URL.
+Destructive ops (force-push, reset --hard, DROP/TRUNCATE, prod mutation, Redis
+flush) — explicit approval + rollback plan, every time.
 
 ## Kafka
 
-At-least-once — all consumers idempotent (dedup table/key). Envelope:
+At-least-once — all consumers idempotent (dedup table/key). Topics:
+`domain-events`, `dead-letter-queue` (5-topic ceiling on Aiven free tier — flag
+quota impact before adding one). Event types are lowercase dot-separated
+(`user.registered`, `order.created`); schemas and topic names live in
+`packages/event-contracts`. Wire envelope published by the outbox:
+`{ eventType, aggregateId, payload }`, with trace context (`traceparent`,
+`correlationId`) carried in Kafka message headers.
 
-```
-{ eventId, eventType: "domain.aggregate.event.v1", eventVersion, occurredAt (UTC ISO),
-  producer, correlationId, causationId, traceparent, payload }
-```
+DB write + event publish → transactional outbox, always (the write takes the
+transaction `tx` as a required argument, no fallback to a global client).
+Outbox publish: exponential backoff, max 5 retries, then status DEAD plus a
+message on the DLQ topic. External HTTP calls: backoff, max 3 retries, circuit
+breaker.
 
-Backoff + jitter, max 3 retries, circuit breaker on external HTTP, DLQ after
-exhaustion. DB write + event publish → transactional outbox, always. Redis keys:
-`<service>:<purpose>:<id>`, never generic, always TTL. 5-topic ceiling (Aiven
-free tier) — flag quota impact before adding one.
+DLQ messages from every service are stored centrally in identity-service for
+admin review and manual redrive. No infinite retries.
 
-Outbox delivery: interval poller, 5s, uniform across all services regardless of
-DB provider (CockroachDB does not support Postgres LISTEN/NOTIFY, so polling is
-used consistently rather than a mixed strategy). Shared engine in
-`packages/kafka`, never duplicated per-service.
+Redis keys: `<service>:<purpose>:<id>`, never generic, always TTL.
+
+Outbox delivery: interval poller, 5s, uniform across all services (one
+mechanism, no LISTEN/NOTIFY). Shared engine in `packages/kafka`, never
+duplicated per-service.
 
 ## Frontend
 
 Skeleton loading matching real content shape — never a generic spinner (spinners
 only for button-submit states). Storefront: SSR/server components by default,
-strong CWV, WCAG 2.2 AA. Dashboards: typed API client + React Query (no fetch in
-JSX), seller isolation enforced server-side. shadcn/ui lives only in
-`packages/ui`, never per-app. Motion is default everywhere; GSAP + ScrollTrigger
-reserved for storefront marketing/hero moments only.
+strong CWV, WCAG 2.2 AA. Dashboard: typed API client + React Query (no fetch in
+JSX); role-based routes for SELLER and ADMIN; seller isolation enforced
+server-side, never only in the UI. shadcn/ui lives only in `packages/ui`, never
+per-app. Motion is default everywhere; GSAP + ScrollTrigger reserved for
+storefront marketing/hero moments only.
 
 ## Code Quality
 
@@ -91,10 +136,11 @@ is camelCase. Exception: React components stay PascalCase `.tsx`; config
 configured in the toolchain, so this is a documented manual convention —
 enforce on review.
 
-## Money (placeholder — expand when payment-service exists)
+## Money (order-service payments module)
 
 Integer minor units, explicit currency code, immutable ledger, idempotent
-mutations, verified webhook signatures, never store raw card data.
+mutations, verified webhook signatures, never store raw card data. Payment
+state changes and stock changes happen in one transaction with the order.
 
 ## Hard Forbidden
 
@@ -108,8 +154,9 @@ fine for low-stakes domains only).
 ## Workflow
 
 One milestone at a time unless told otherwise. Conventional Commits,
-service-scoped (e.g. `feat(notification): add resend adapter`). ADR in
-`docs/adr/` for boundary, data-ownership, or vendor decisions. Never add
-"Co-Authored-By: Claude" or any AI-attribution trailer to commit messages —
-this repo is a job-search portfolio; commit authorship must reflect the
-human author only.
+service-scoped (scopes: gateway, identity, notification, catalog, order, kafka,
+event-contracts, logger, db, docs, repo; e.g. `feat(notification): add resend
+adapter`). ADR in `docs/adr/` for boundary, data-ownership, or vendor
+decisions. Never add "Co-Authored-By: Claude" or any AI-attribution trailer to
+commit messages — this repo is a job-search portfolio; commit authorship must
+reflect the human author only.
