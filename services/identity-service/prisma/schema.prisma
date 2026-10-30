@@ -7,25 +7,17 @@ datasource db {
   provider = "postgresql"
 }
 
+// ─── Identity ───
+// Credential holds auth/security state; User holds profile/state. Linked 1:1 by id.
+// Written together in one transaction. Deletion state lives ONLY in User.
+
 model Credential {
   id       String      @id @default(uuid())
   email    String      @unique
   password String
   role     UserRoles[]
 
-  // ---- Replicated from user-service via events. auth-service NEVER writes these directly;
-  // it only updates them when consuming a UserBlocked/UserUnblocked/UserDeleted/UserReactivated event ----
-  isActive         Boolean       @default(true)
-  isBlocked        Boolean       @default(false)
-  blockedUntil     DateTime?
-  isDeleted        Boolean       @default(false)
-  deletedAt        DateTime?
-  canReactivate    Boolean       @default(true)
-  deletionType     DeletionType?
-  reactivateWithin DateTime?
-  syncedVersion    Int           @default(0)
-
-  // ---- auth-service OWNS and WRITES these outright: pure security/session concerns ----
+  // auth-owned security fields
   lastLogin           DateTime?
   failedLoginAttempts Int       @default(0)
   lockedUntil         DateTime?
@@ -37,9 +29,41 @@ model Credential {
 
   @@index([email])
   @@index([role])
-  @@index([deletedAt])
-  @@index([reactivateWithin])
   @@map("credentials")
+}
+
+model User {
+  id    String      @id
+  email String      @unique
+  role  UserRoles[]
+  version Int       @default(0)
+
+  // single source of truth for deletion state
+  isActive  Boolean @default(true)
+  isBlocked Boolean @default(false)
+  isDeleted Boolean @default(false)
+
+  blockedAt    DateTime?
+  blockReason  String?
+  blockedUntil DateTime?
+
+  deletedAt        DateTime?
+  deletedBy        DeletedBy?
+  canReactivate    Boolean       @default(true)
+  deletionType     DeletionType?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customerProfile CustomerProfile?
+  sellerProfile   SellerProfile?
+  adminProfile    AdminProfile?
+
+  @@index([email])
+  @@index([isActive, role])
+  @@index([isBlocked, isActive])
+  @@index([isDeleted])
+  @@map("users")
 }
 
 model PasswordReset {
@@ -56,10 +80,6 @@ model PasswordReset {
   @@map("password_resets")
 }
 
-/// Single-use admin invite. Persisted in Postgres (not Redis) because the
-/// record IS the audit trail: who invited whom, when, and the status history.
-/// `tokenHash` is sha256 of the raw token; the raw token only ever travels in
-/// the emailed invite link.
 model AdminInvite {
   id           String            @id @default(uuid())
   email        String
@@ -136,16 +156,148 @@ model IdempotencyRecord {
   @@map("idempotency_records")
 }
 
-enum DeletionType {
-  SOFT
-  PERMANENT
+model DeadLetterEvent {
+  id            String  @id @default(uuid())
+  sourceService String
+  eventId       String
+  eventType     String?
+  failureStage  String
+  errorMessage  String
+  payload       Json?
+  traceparent   String?
+  correlationId String?
+  createdAt     DateTime @default(now())
+
+  @@unique([sourceService, eventId])
+  @@index([sourceService, createdAt])
+  @@index([eventType])
+  @@map("dead_letter_events")
 }
+
+// ─── Profiles ───
+
+model CustomerProfile {
+  id     String @id @default(uuid())
+  userId String @unique
+
+  firstName       String
+  lastName        String
+  phone           String?
+  phoneVerifiedAt DateTime?
+  avatar          String?
+  dateOfBirth     DateTime?
+
+  locale            String @default("en-US")
+  timezone          String @default("UTC")
+  preferredCurrency String @default("USD")
+
+  termsAcceptedAt  DateTime?
+  termsVersion     String?
+  marketingOptIn   Boolean   @default(false)
+  marketingOptInAt DateTime?
+
+  signupSource   String?
+  referralCode   String  @unique
+  referredByCode String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shippingAddresses ShippingAddress[]
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@map("customer_profiles")
+}
+
+model ShippingAddress {
+  id String @id @default(uuid())
+
+  recipientName String
+  street        String
+  apartment     String?
+  city          String
+  state         String
+  postalCode    String
+  country       String
+
+  isDefault Boolean @default(false)
+  label     String?
+
+  profileId String
+  profile   CustomerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([profileId])
+  @@index([profileId, isDefault])
+  @@map("shipping_addresses")
+}
+
+model SellerProfile {
+  id        String  @id @default(uuid())
+  userId    String  @unique
+  firstName String
+  lastName  String
+  phone     String?
+  avatar    String?
+  bio       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("seller_profiles")
+}
+
+model AdminProfile {
+  id        String  @id @default(uuid())
+  userId    String  @unique
+  firstName String
+  lastName  String
+  phone     String?
+  avatar    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("admin_profiles")
+}
+
+model CustomerStats {
+  customerProfileId String @id
+
+  lifetimeValue Decimal   @default(0) @db.Decimal(12, 2)
+  orderCount    Int       @default(0)
+  lastOrderAt   DateTime?
+  loyaltyPoints Int       @default(0)
+  loyaltyTier   CustomerTier @default(BRONZE)
+
+  @@map("customer_stats")
+}
+
+// ─── Enums ───
 
 enum UserRoles {
   SUPER_ADMIN
   ADMIN
   SELLER
   CUSTOMER
+}
+
+enum DeletionType {
+  SOFT
+  PERMANENT
+}
+
+enum DeletedBy {
+  SELF
+  ADMIN
 }
 
 enum OutboxStatus {
@@ -159,4 +311,12 @@ enum AdminInviteStatus {
   PENDING
   CONSUMED
   EXPIRED
+}
+
+enum CustomerTier {
+  BRONZE
+  SILVER
+  GOLD
+  PLATINUM
+  DIAMOND
 }

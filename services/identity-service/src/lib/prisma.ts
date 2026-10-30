@@ -12,7 +12,7 @@ if (!connectionString) {
 }
 
 const POOL_CONFIG = {
-  max: 3,
+  max: 2,
   connectionTimeoutMillis: 5000,
   idleTimeoutMillis: 30000,
   maxUses: 7500,
