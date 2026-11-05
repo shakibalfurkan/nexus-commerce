@@ -9,7 +9,11 @@ import type {
 import type {
   ISellerRegisterRequestDTO,
   IVerifyRegistrationDTO,
+  ProvisionSellerProfileInput,
 } from "./seller.interface.js";
+import * as UserRepository from "../../repositories/user.js";
+import { provisionAccount } from "../users/provisionAccount.js";
+import type { UserResponseDTO } from "../users/user.dto.js";
 
 /**
  * Seller-app flows. Registration reuses the shared OTP registration core from

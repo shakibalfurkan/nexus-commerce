@@ -1,5 +1,15 @@
 import z from "zod";
 import { AuthValidation } from "../auth/auth.validation.js";
+import {
+  avatarField,
+  bioField,
+  dateOfBirthField,
+  emailField,
+  firstNameField,
+  lastNameField,
+  phoneField,
+  uuidField,
+} from "../users/profileFields.js";
 
 /**
  * Customer-app schemas. Only the fields a customer app collects differ from the
@@ -38,8 +48,36 @@ const resendOtpSchema = z.object({
   }),
 });
 
+const provisioningSchema = z.object({
+  body: z.object({
+    id: uuidField,
+    email: emailField,
+    profile: z.object({
+      firstName: firstNameField,
+      lastName: lastNameField,
+      phone: phoneField.optional(),
+      avatar: avatarField.optional(),
+      dateOfBirth: dateOfBirthField.optional(),
+    }),
+  }),
+});
+
+/** Self-service: a customer attaches a seller profile to their own account. */
+const becomeSellerSchema = z.object({
+  body: z.object({
+    firstName: firstNameField,
+    lastName: lastNameField,
+    phone: phoneField.optional(),
+    bio: bioField.optional(),
+  }),
+});
+
+
+
 export const CustomerValidation = {
   CustomerRegisterRequestSchema,
+  provisioningSchema,
+  becomeSellerSchema,
   verifyRegistrationSchema,
   resendOtpSchema,
 };

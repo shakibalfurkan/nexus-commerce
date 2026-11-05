@@ -1,5 +1,13 @@
 import z from "zod";
 import { AuthValidation } from "../auth/auth.validation.js";
+import {
+  bioField,
+  emailField,
+  firstNameField,
+  lastNameField,
+  phoneField,
+  uuidField,
+} from "../users/profileFields.js";
 
 const SellerRegisterRequestSchema = z.object({
   body: z
@@ -31,8 +39,24 @@ const resendOtpSchema = z.object({
   }),
 });
 
+const provisioningSchema = z.object({
+  body: z.object({
+    id: uuidField,
+    email: emailField,
+    profile: z.object({
+      firstName: firstNameField,
+      lastName: lastNameField,
+      phone: phoneField.optional(),
+      bio: bioField.optional(),
+    }),
+  }),
+});
+
+
+
 export const SellerValidation = {
   SellerRegisterRequestSchema,
+  provisioningSchema,
   verifyRegistrationSchema,
   resendOtpSchema,
 };

@@ -55,4 +55,5 @@ router.post(
   SellerController.loginSellerApp,
 );
 
+
 export const SellerRoutes = router;
