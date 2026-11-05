@@ -13,20 +13,6 @@ export async function findById(id: string) {
   });
 }
 
-export async function markDeleted(id: string, deletedAt: Date): Promise<void> {
-  await prisma.credential.updateMany({
-    where: { id },
-    data: { isDeleted: true, deletedAt },
-  });
-}
-
-export async function markRestored(id: string): Promise<void> {
-  await prisma.credential.updateMany({
-    where: { id },
-    data: { isDeleted: false, deletedAt: null },
-  });
-}
-
 export async function addRoleIfUnchanged(
   id: string,
   role: UserRoles,

@@ -18,21 +18,23 @@ export function checkLockout(credential: {
 }
 
 export async function handleFailedLogin(credentialId: string): Promise<void> {
-  const updated = await prisma.credential.update({
-    where: { id: credentialId },
-    data: {
-      failedLoginAttempts: { increment: 1 },
-    },
-  });
-
-  if (updated.failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
-    await prisma.credential.update({
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.credential.update({
       where: { id: credentialId },
       data: {
-        lockedUntil: new Date(Date.now() + LOCK_DURATION_MS),
+        failedLoginAttempts: { increment: 1 },
       },
     });
-  }
+
+    if (updated.failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
+      await tx.credential.update({
+        where: { id: credentialId },
+        data: {
+          lockedUntil: new Date(Date.now() + LOCK_DURATION_MS),
+        },
+      });
+    }
+  });
 }
 
 export async function resetLoginAttempts(credentialId: string): Promise<void> {

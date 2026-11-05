@@ -1,13 +1,8 @@
 import { createKafkaClient, type Kafka, type Producer } from "@nexus/kafka";
-import { createLogger } from "@nexus/logger";
+import logger from "../utils/logger.js";
 import config from "../config/index.js";
 
 const { broker, username, password } = config.kafka;
-
-const logger = createLogger({
-  serviceName: config.serviceName,
-  node_env: config.node_env,
-});
 
 let kafka: Kafka | null = null;
 let producer: Producer | null = null;

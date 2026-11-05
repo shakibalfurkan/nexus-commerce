@@ -6,7 +6,8 @@ import { prisma } from "../lib/prisma.js";
 import config from "../config/index.js";
 import logger from "../utils/logger.js";
 import { hashPassword } from "../utils/passwordHandler.js";
-import { createUserProfile } from "../lib/axiosClients/userServiceClient.js";
+import { provisionAccount } from "../modules/users/provisionAccount.js";
+import * as UserRepository from "../repositories/user.js";
 import { writeAuditLog } from "../repositories/auditLog.js";
 import { ConflictError } from "@nexus/errors";
 
@@ -65,15 +66,16 @@ export async function createSuperAdmin(env: SuperAdminEnv): Promise<void> {
     if (roles.includes(UserRoles.SUPER_ADMIN)) {
       // Idempotent: only ensure profile exists.
       try {
-        await createUserProfile(
-          {
-            id: existing.id,
-            email: existing.email,
-            role: UserRoles.SUPER_ADMIN,
-            profile: { firstName: env.firstName, lastName: env.lastName },
-          },
-          "bootstrap",
-        );
+        await provisionAccount({
+          id: existing.id,
+          email: existing.email,
+          role: UserRoles.SUPER_ADMIN,
+          actorId: existing.id,
+          firstName: env.firstName,
+          lastName: env.lastName,
+          createRoleProfile: (tx) =>
+            UserRepository.createAdminProfile(existing.id, env.firstName, env.lastName, tx),
+        });
       } catch {
         // profile likely exists; ignore
       }
@@ -111,15 +113,17 @@ export async function createSuperAdmin(env: SuperAdminEnv): Promise<void> {
 
   // Profile + audit, with compensation on failure (mirror invite accept).
   try {
-    await createUserProfile(
-      {
-        id: credentialId,
-        email: env.email,
-        role: UserRoles.SUPER_ADMIN,
-        profile: { firstName: env.firstName, lastName: env.lastName },
-      },
-      "bootstrap",
-    );
+    await provisionAccount({
+      id: credentialId,
+      email: env.email,
+      password: undefined,
+      role: UserRoles.SUPER_ADMIN,
+      actorId: "system",
+      firstName: env.firstName,
+      lastName: env.lastName,
+      createRoleProfile: (tx) =>
+        UserRepository.createAdminProfile(credentialId, env.firstName, env.lastName, tx),
+    });
 
     await prisma.$transaction(async (tx) => {
       await writeAuditLog(tx, {
