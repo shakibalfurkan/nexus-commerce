@@ -23,7 +23,6 @@ const config = {
   rate_limit_max: Number(process.env.RATE_LIMIT_MAX) || 200,
 
   auth_service_url: process.env.AUTH_SERVICE_URL || "",
-  user_service_url: process.env.USER_SERVICE_URL || "",
 
   allowed_origins:
     process.env.ALLOWED_ORIGINS?.split(",").map((origin) => origin.trim()) ??

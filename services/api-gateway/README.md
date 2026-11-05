@@ -28,7 +28,6 @@ Copy `.env.example` to `.env` and configure:
 | Variable                    | Description                   |
 | --------------------------- | ----------------------------- |
 | `AUTH_SERVICE_URL`          | Auth service internal URL     |
-| `USER_SERVICE_URL`          | User service internal URL     |
 | `PAYMENT_SERVICE_URL`       | Payment service internal URL  |
 | `REDIS_URL`                 | Redis connection string       |
 | `ALLOWED_ORIGINS`           | CORS allowed origins          |

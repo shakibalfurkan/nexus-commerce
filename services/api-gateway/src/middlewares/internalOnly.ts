@@ -11,12 +11,7 @@ import logger from "../utils/logger.js";
  * Paths are relative to the service mount point (the mount prefix is stripped by
  * Express before this runs), e.g. `/customers/profile` under `/user-service`.
  */
-const INTERNAL_ONLY_PATHS = new Set([
-  "/customers/profile",
-  "/sellers/profile",
-  "/admins/profile",
-  "/admins/super-admin-profile",
-]);
+const INTERNAL_ONLY_PATHS = new Set<string>([]);
 
 export const blockInternalOnlyPaths = (
   req: Request,
