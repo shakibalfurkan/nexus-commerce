@@ -1,53 +1,59 @@
-import { loadEnv, requireEnv, optionalEnv } from "@nexus/config";
+import { loadEnv } from "@nexus/config";
+import { z as zod } from "zod";
 
-// Load and validate immediately — fail fast before any other module loads
 loadEnv();
 
+const envSchema = zod.object({
+  NODE_ENV: zod.enum(["development","production","test"]).default("development"),
+  SERVICE_NAME: zod.string().default("identity-service"),
+  PORT: zod.coerce.number().default(5000),
+  DATABASE_URL: zod.string().min(1),
+  REDIS_DATABASE_URL: zod.string().min(1),
+  KAFKA_BROKER: zod.string().min(1),
+  KAFKA_USERNAME: zod.string().min(1),
+  KAFKA_PASSWORD: zod.string().min(1),
+  ACCESS_TOKEN_SECRET: zod.string().min(1),
+  ACCESS_TOKEN_EXPIRES_IN: zod.string().default("15m"),
+  REFRESH_TOKEN_SECRET: zod.string().min(1),
+  REFRESH_TOKEN_EXPIRES_IN: zod.string().default("7d"),
+  PASSWORD_RESET_TOKEN_SECRET: zod.string().min(1),
+  PASSWORD_RESET_TOKEN_EXPIRES_IN: zod.string().default("15m"),
+  BCRYPT_SALT_ROUND: zod.coerce.number().default(12),
+  INTERNAL_SERVICE_SECRET: zod.string().min(1),
+  CUSTOMER_CLIENT_URL: zod.string().default("http://localhost:3000"),
+  SELLER_CLIENT_URL: zod.string().default("http://localhost:5173"),
+  ADMIN_CLIENT_URL: zod.string().default("http://localhost:5174"),
+  SUPER_ADMIN_EMAIL: zod.string().optional(),
+  SUPER_ADMIN_PASSWORD: zod.string().optional(),
+  SUPER_ADMIN_FIRST_NAME: zod.string().optional(),
+  SUPER_ADMIN_LAST_NAME: zod.string().optional(),
+});
+
+const env = envSchema.parse(process.env);
+
 const config = {
-  node_env: optionalEnv("NODE_ENV", "development"),
-  serviceName: optionalEnv("SERVICE_NAME", "identity-service"),
-  port: Number(process.env.PORT) || 5000,
-
-  redis: {
-    url: requireEnv("REDIS_DATABASE_URL"),
-  },
-
-  kafka: {
-    broker: requireEnv("KAFKA_BROKER"),
-    username: requireEnv("KAFKA_USERNAME"),
-    password: requireEnv("KAFKA_PASSWORD"),
-  },
-
+  node_env: env.NODE_ENV,
+  serviceName: env.SERVICE_NAME,
+  port: env.PORT,
+  redis: { url: env.REDIS_DATABASE_URL },
+  kafka: { broker: env.KAFKA_BROKER, username: env.KAFKA_USERNAME, password: env.KAFKA_PASSWORD },
   jwt: {
-    access_token_secret: requireEnv("ACCESS_TOKEN_SECRET"),
-    access_token_expires_in: optionalEnv("ACCESS_TOKEN_EXPIRES_IN", "15m"),
-    refresh_token_secret: requireEnv("REFRESH_TOKEN_SECRET"),
-    refresh_token_expires_in: optionalEnv("REFRESH_TOKEN_EXPIRES_IN", "7d"),
-
-    password_reset_token_secret: requireEnv("PASSWORD_RESET_TOKEN_SECRET"),
-    password_reset_token_expires_in: optionalEnv(
-      "PASSWORD_RESET_TOKEN_EXPIRES_IN",
-      "15m",
-    ),
+    access_token_secret: env.ACCESS_TOKEN_SECRET,
+    access_token_expires_in: env.ACCESS_TOKEN_EXPIRES_IN,
+    refresh_token_secret: env.REFRESH_TOKEN_SECRET,
+    refresh_token_expires_in: env.REFRESH_TOKEN_EXPIRES_IN,
+    password_reset_token_secret: env.PASSWORD_RESET_TOKEN_SECRET,
+    password_reset_token_expires_in: env.PASSWORD_RESET_TOKEN_EXPIRES_IN,
   },
-
-  bcrypt_salt_round: Number(process.env.BCRYPT_SALT_ROUND) || 12,
-
-  user_service_url: optionalEnv("USER_SERVICE_URL", "http://localhost:5001"),
-  internal_service_secret: requireEnv("INTERNAL_SERVICE_SECRET"),
-
-  // Optional: only required when no SUPER_ADMIN exists yet (bootstrap).
-  super_admin_email: process.env.SUPER_ADMIN_EMAIL,
-  super_admin_password: process.env.SUPER_ADMIN_PASSWORD,
-  super_admin_first_name: process.env.SUPER_ADMIN_FIRST_NAME,
-  super_admin_last_name: process.env.SUPER_ADMIN_LAST_NAME,
-
-  customer_client_url: optionalEnv(
-    "CUSTOMER_CLIENT_URL",
-    "http://localhost:3000",
-  ),
-  seller_client_url: optionalEnv("SELLER_CLIENT_URL", "http://localhost:5173"),
-  admin_client_url: optionalEnv("ADMIN_CLIENT_URL", "http://localhost:5174"),
+  bcrypt_salt_round: env.BCRYPT_SALT_ROUND,
+  internal_service_secret: env.INTERNAL_SERVICE_SECRET,
+  super_admin_email: env.SUPER_ADMIN_EMAIL,
+  super_admin_password: env.SUPER_ADMIN_PASSWORD,
+  super_admin_first_name: env.SUPER_ADMIN_FIRST_NAME,
+  super_admin_last_name: env.SUPER_ADMIN_LAST_NAME,
+  customer_client_url: env.CUSTOMER_CLIENT_URL,
+  seller_client_url: env.SELLER_CLIENT_URL,
+  admin_client_url: env.ADMIN_CLIENT_URL,
 } as const;
 
 export default config;

@@ -41,7 +41,6 @@ model User {
   // single source of truth for deletion state
   isActive  Boolean @default(true)
   isBlocked Boolean @default(false)
-  isDeleted Boolean @default(false)
 
   blockedAt    DateTime?
   blockReason  String?
@@ -62,7 +61,7 @@ model User {
   @@index([email])
   @@index([isActive, role])
   @@index([isBlocked, isActive])
-  @@index([isDeleted])
+  @@index([deletedAt])
   @@map("users")
 }
 
@@ -77,6 +76,7 @@ model PasswordReset {
   credential Credential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
 
   @@index([resetToken])
+  @@index([credentialId])
   @@map("password_resets")
 }
 
