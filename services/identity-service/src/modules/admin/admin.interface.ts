@@ -32,3 +32,12 @@ export interface IInviteValidationResult {
   email?: string;
   expiresAt?: string;
 }
+
+export interface ProvisionAdminProfileInput {
+  id: string;
+  email: string;
+  password?: string;
+  firstName: string;
+  lastName: string;
+  phone?: string | undefined;
+}

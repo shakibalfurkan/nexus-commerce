@@ -1,20 +1,16 @@
 import crypto from "crypto";
 import config from "../../config/index.js";
-import {
-  BadRequestError,
-  ConflictError,
-  ForbiddenError,
-  InternalServerError,
-} from "@nexus/errors";
+import { BadRequestError, ConflictError, ForbiddenError } from "@nexus/errors";
 import { prisma } from "../../lib/prisma.js";
-import logger from "../../utils/logger.js";
 import { hashPassword } from "../../utils/passwordHandler.js";
 import { emitDomainEvent } from "@nexus/kafka";
-import { AuthDomainEventTypes } from "@nexus/event-contracts";
+import {
+  AuthDomainEventTypes,
+  UserDomainEventTypes,
+} from "@nexus/event-contracts";
 import { UserRoles } from "../../generated/prisma/enums.js";
 import * as CredentialRepository from "../../repositories/credential.js";
 import * as AdminInviteRepository from "../../repositories/adminInvite.js";
-import { createUserProfile } from "../../lib/axiosClients/userServiceClient.js";
 import { AuthService } from "../auth/auth.service.js";
 import { writeAuditLog } from "../../repositories/auditLog.js";
 import type {
@@ -27,6 +23,7 @@ import type {
   ICreatedAdminInvite,
   IInviteValidationResult,
 } from "./admin.interface.js";
+import * as UserRepository from "../../repositories/user.js";
 
 /**
  * Admin-app flows: login, invite creation (SUPER_ADMIN), invite validation and
@@ -222,9 +219,11 @@ async function acceptInvite(
     config.bcrypt_salt_round,
   );
 
-  const credential = await prisma.$transaction(async (tx) => {
-    const created = await tx.credential.create({
+  const id = crypto.randomUUID();
+  await prisma.$transaction(async (tx) => {
+    await tx.credential.create({
       data: {
+        id,
         email: invite.email,
         password: hashedPassword,
         role: [UserRoles.ADMIN],
@@ -233,11 +232,10 @@ async function acceptInvite(
 
     const consumed = await AdminInviteRepository.markConsumed(
       invite.id,
-      created.id,
+      id,
       tx,
     );
 
-    // Rolls the credential back with it — no consumed token without an account.
     if (!consumed) {
       throw new ConflictError(
         "This admin invite has already been used",
@@ -245,8 +243,15 @@ async function acceptInvite(
       );
     }
 
+    await UserRepository.createAdminProfile(
+      id,
+      payload.firstName,
+      payload.lastName,
+      tx,
+    );
+
     await writeAuditLog(tx, {
-      actorId: created.id,
+      actorId: id,
       action: "ADMIN_INVITE_CONSUMED",
       targetId: invite.id,
       targetType: "AdminInvite",
@@ -254,49 +259,21 @@ async function acceptInvite(
       newValues: { status: "CONSUMED", email: invite.email },
     });
 
-    return created;
+    await emitDomainEvent(tx, {
+      eventType: UserDomainEventTypes.USER_REGISTERED,
+      aggregateId: id,
+      payload: {
+        userId: id,
+        email: invite.email,
+        role: UserRoles.ADMIN,
+        firstName: payload.firstName,
+        lastName: payload.lastName,
+        createdAt: new Date().toISOString(),
+      },
+    });
   });
 
-  try {
-    await createUserProfile(
-      {
-        id: credential.id,
-        email: credential.email,
-        role: UserRoles.ADMIN,
-        profile: {
-          firstName: payload.firstName,
-          lastName: payload.lastName,
-          ...(payload.phone ? { phone: payload.phone } : {}),
-        },
-      },
-      requestId,
-    );
-  } catch (error) {
-    await prisma.$transaction(async (tx) => {
-      await tx.credential.delete({ where: { id: credential.id } });
-      await AdminInviteRepository.reopen(invite.id, credential.id, tx);
-      await writeAuditLog(tx, {
-        actorId: credential.id,
-        action: "ADMIN_INVITE_ACCEPT_ROLLED_BACK",
-        targetId: invite.id,
-        targetType: "AdminInvite",
-        oldValues: { status: "CONSUMED" },
-        newValues: { status: "PENDING" },
-      });
-    });
-
-    logger.error("[AdminService] Invite accept failed — rolled back", {
-      requestId,
-      inviteId: invite.id,
-      error,
-    });
-
-    throw new InternalServerError(
-      "Admin account setup failed. Please try again.",
-    );
-  }
-
-  return { id: credential.id, email: credential.email };
+  return { id, email: invite.email };
 }
 
 export const AdminService = {

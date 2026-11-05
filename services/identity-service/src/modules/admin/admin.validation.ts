@@ -1,5 +1,12 @@
 import z from "zod";
 import { AuthValidation } from "../auth/auth.validation.js";
+import {
+  emailField,
+  firstNameField,
+  lastNameField,
+  phoneField,
+  uuidField,
+} from "../users/profileFields.js";
 
 const inviteCreationSchema = z.object({
   body: z.object({
@@ -20,7 +27,21 @@ const inviteAcceptSchema = z.object({
   }),
 });
 
+
+const provisioningSchema = z.object({
+  body: z.object({
+    id: uuidField,
+    email: emailField,
+    profile: z.object({
+      firstName: firstNameField,
+      lastName: lastNameField,
+      phone: phoneField.optional(),
+    }),
+  }),
+});
+
 export const AdminValidation = {
   inviteCreationSchema,
+  provisioningSchema,
   inviteAcceptSchema,
 };

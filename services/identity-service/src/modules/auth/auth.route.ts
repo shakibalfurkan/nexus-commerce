@@ -11,7 +11,11 @@ import { rateLimiter } from "../../middlewares/rateLimiter.js";
  */
 const router: Router = Router();
 
-router.post("/refresh-token", AuthController.refreshToken);
+router.post(
+  "/refresh-token",
+  rateLimiter({ maxRequests: 20, windowSeconds: 60, route: "refresh-token" }),
+  AuthController.refreshToken,
+);
 
 router.post("/logout", AuthController.logout);
 

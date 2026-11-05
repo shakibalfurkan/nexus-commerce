@@ -35,11 +35,12 @@ import {
   rotateRefreshToken,
 } from "../../repositories/refreshToken.js";
 import * as CredentialRepository from "../../repositories/credential.js";
-import * as AuditLogRepository from "../../repositories/auditLog.js";
-import {
-  createUserProfile,
-  restoreUser,
-} from "../../lib/axiosClients/userServiceClient.js";
+import { writeAuditLog } from "../../repositories/auditLog.js";
+import * as UserRepository from "../../repositories/user.js";
+import { provisionAccount } from "../users/provisionAccount.js";
+import { UserService } from "../users/user.service.js";
+import { SellerService } from "../seller/seller.service.js";
+import { AdminService } from "../admin/admin.service.js";
 import {
   checkLockout,
   handleFailedLogin,
@@ -111,7 +112,7 @@ async function assertClientSurface(
   }
 
   if (context.clientType) {
-    await AuditLogRepository.writeAuditLog(prisma, {
+    await writeAuditLog(prisma, {
       actorId: "anonymous",
       action: "CLIENT_TYPE_MISMATCH",
       targetId: "anonymous",
@@ -134,7 +135,7 @@ async function assertClientSurface(
 
 // ─── Credential verification + session issuance ───
 
-async function verifyCredentials(
+export async function verifyCredentials(
   email: string,
   password: string,
 ): Promise<Credential> {
@@ -191,24 +192,25 @@ async function completeLogin(
   credential: Credential,
   activeRole: UserRoles,
 ): Promise<IAuthResult> {
-  if (credential.isDeleted) {
+  const user = await UserRepository.findUserById(credential.id);
+
+  if (user?.deletedAt) {
     const graceMs = 30 * 24 * 60 * 60 * 1000;
-    const deletedAt = credential.deletedAt;
-    const withinGrace =
-      !!deletedAt && Date.now() - deletedAt.getTime() < graceMs;
+    const deletedAt = new Date(user.deletedAt);
+    const withinGrace = Date.now() - deletedAt.getTime() < graceMs;
     if (withinGrace) {
       throw new UnauthorizedError("ACCOUNT_DELETED");
     }
     throw new UnauthorizedError("Invalid email or password");
   }
 
-  if (credential.isBlocked) {
+  if (user?.isBlocked) {
     throw new UnauthorizedError(
-      `Account is blocked until ${credential.blockedUntil}`,
+      `Account is blocked until ${user.blockedUntil}`,
     );
   }
 
-  if (!credential.isActive) {
+  if (user && !user.isActive) {
     throw new UnauthorizedError("Account is deactivated");
   }
 
@@ -313,36 +315,51 @@ async function completeRegistration(
 
   await verifyOtp(email, otp, OtpPurpose.EMAIL_VERIFICATION);
 
-  const credential = await prisma.credential.create({
-    data: {
-      email: registration.email,
-      password: registration.password,
-      role: [role],
+  const profile = registration.profile as {
+    firstName: string;
+    lastName: string;
+    phone?: string;
+    avatar?: string;
+    dateOfBirth?: string;
+    bio?: string;
+  };
+
+  const id = crypto.randomUUID();
+
+  const user = await provisionAccount({
+    id,
+    email: registration.email,
+    password: registration.password,
+    role,
+    actorId: "system",
+    firstName: profile.firstName,
+    lastName: profile.lastName,
+    createRoleProfile: (tx) => {
+      if (role === UserRoles.CUSTOMER) {
+        return UserRepository.createCustomerProfile(
+          id,
+          profile.firstName,
+          profile.lastName,
+          profile.phone,
+          profile.avatar,
+          profile.dateOfBirth,
+          tx,
+        );
+      }
+      return UserRepository.createSellerProfile(
+        id,
+        profile.firstName,
+        profile.lastName,
+        profile.phone,
+        profile.bio,
+        tx,
+      );
     },
   });
 
-  try {
-    await createUserProfile(
-      {
-        id: credential.id,
-        email: credential.email,
-        role,
-        profile: registration.profile,
-      },
-      requestId,
-    );
-  } catch (error) {
-    await prisma.credential.delete({ where: { id: credential.id } });
-
-    logger.error("[AuthService] Registration failed — credential rolled back", {
-      requestId,
-      role,
-      error,
-    });
-
-    throw new InternalServerError(
-      "User registration failed. Please try again.",
-    );
+  const credential = await CredentialRepository.findById(id);
+  if (!credential) {
+    throw new InternalServerError("User registration failed. Please try again.");
   }
 
   await redis
@@ -355,67 +372,6 @@ async function completeRegistration(
     );
 
   return issueSession(credential, role);
-}
-
-// ─── Role replica sync (from user-service events) ───
-
-/**
- * Adds a role to a credential after user-service confirmed the matching profile
- * exists (e.g. customer → seller via `user.seller.profile.attached`).
- *
- * Idempotent by design — the consumer is at-least-once. Admin identities must
- * never gain customer/seller roles, so that case is logged and dropped without
- * retrying (a business-rule violation would loop forever otherwise).
- */
-async function addRoleToCredential(
-  credentialId: string,
-  role: UserRoles,
-): Promise<void> {
-  const credential = await CredentialRepository.findById(credentialId);
-
-  if (!credential) {
-    logger.warn(
-      `[AuthService] Role sync for unknown credential ${credentialId} — nothing to update`,
-    );
-    return;
-  }
-
-  if (credential.role.includes(role)) {
-    return;
-  }
-
-  if (credential.role.some(isAdminRole)) {
-    logger.error(
-      `[AuthService] Refusing to add ${role} to admin credential ${credentialId}`,
-    );
-    return;
-  }
-
-  const updated = await CredentialRepository.addRoleIfUnchanged(
-    credentialId,
-    role,
-    credential.role,
-  );
-
-  if (!updated) {
-    // Concurrent role write — the event stays unacknowledged work at the broker
-    // level only if we throw, and redelivery would re-run this same check.
-    logger.warn(
-      `[AuthService] Role sync skipped for ${credentialId} — roles changed concurrently`,
-    );
-    return;
-  }
-
-  await AuditLogRepository.writeAuditLog(prisma, {
-    actorId: "user-service",
-    action: "CREDENTIAL_ROLE_ADDED",
-    targetId: credentialId,
-    targetType: "Credential",
-    oldValues: { roles: credential.role },
-    newValues: { roles: [...credential.role, role] },
-  });
-
-  logger.info(`[AuthService] Credential ${credentialId} now holds ${role}`);
 }
 
 // ─── Refresh token / logout ───
@@ -587,13 +543,14 @@ const verifyPasswordReset = async (payload: {
 
 const requestAccountRestore = async (email: string): Promise<void> => {
   const credential = await CredentialRepository.findByEmail(email);
-  if (!credential || !credential.isDeleted) return;
+  const user = credential
+    ? await UserRepository.findUserById(credential.id)
+    : null;
+  if (!credential || !user?.deletedAt) return;
 
   const graceMs = 30 * 24 * 60 * 60 * 1000;
-  if (
-    !credential.deletedAt ||
-    Date.now() - credential.deletedAt.getTime() > graceMs
-  ) {
+  const deletedAt = new Date(user.deletedAt);
+  if (Date.now() - deletedAt.getTime() > graceMs) {
     return;
   }
 
@@ -620,7 +577,10 @@ const verifyAccountRestore = async (
   otp: string,
 ): Promise<void> => {
   const credential = await CredentialRepository.findByEmail(email);
-  if (!credential || !credential.isDeleted) {
+  const user = credential
+    ? await UserRepository.findUserById(credential.id)
+    : null;
+  if (!credential || !user?.deletedAt) {
     throw new BadRequestError("Invalid or expired restore request");
   }
 
@@ -643,7 +603,7 @@ const verifyAccountRestore = async (
 
   await redis.del(key);
 
-  await restoreUser(credential.id);
+  await UserService.restoreUser(credential.id, credential.id);
 };
 
 export const AuthService = {
@@ -655,7 +615,6 @@ export const AuthService = {
   startRegistration,
   resendRegistrationOtp,
   completeRegistration,
-  addRoleToCredential,
   refreshToken,
   logout,
   requestPasswordReset,

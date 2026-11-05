@@ -5,7 +5,7 @@ import sendResponse from "../../utils/sendResponse.js";
 import { sendSessionResponse } from "../../utils/sendSessionResponse.js";
 import { readRequestContext } from "../../utils/requestContext.js";
 import { AdminService } from "./admin.service.js";
-import type { IAdminInviteAcceptDTO } from "./admin.interface.js";
+import type { IAdminInviteAcceptDTO, ProvisionAdminProfileInput } from "./admin.interface.js";
 
 const loginAdmin = catchAsync(async (req: Request, res: Response) => {
   const context = readRequestContext(req);
@@ -80,6 +80,9 @@ const acceptInvite = catchAsync(async (req: Request, res: Response) => {
     data: result,
   });
 });
+
+
+
 
 export const AdminController = {
   loginAdmin,

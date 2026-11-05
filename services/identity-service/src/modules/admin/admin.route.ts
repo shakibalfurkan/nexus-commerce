@@ -65,4 +65,5 @@ router.post(
   AdminController.acceptInvite,
 );
 
+
 export const AdminRoutes = router;
