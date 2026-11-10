@@ -1,126 +1,139 @@
-TASK: Implement SUPER_ADMIN bootstrap on startup in auth-service
-(with the small user-service change it needs). Follow the existing
-conventions in AGENTS.md (YAGNI, simplicity first, no new libraries, no
-over-abstraction).
+TASK: Redesign identity-service's data model and tighten the service for
+production. Fewer tables, fewer fields, less code, same public behavior.
+Follow AGENTS.md. Prefer the simplest solution, and delete rather than wrap.
+The database is fresh (identity_db, not deployed, no data to keep), so
+rewriting the baseline migration is allowed.
 
-WHY
-Only a SUPER_ADMIN can create admin invites and there is no public admin
-registration, so the first SUPER_ADMIN must be created outside the app.
-Approach: on startup, if no SUPER_ADMIN exists, create one from environment
-variables. If one already exists, do nothing.
+CONTEXT
 
-ENV VARS
+- Public API stays the same except where noted below: every public route,
+  request/response shape and every event consumed by other services
+  (email.verification.otp.sent, password.reset.requested, user.registered,
+  user.deleted, user.restored) keep their names and payloads.
+  `UserResponseDTO` no longer includes `sellerProfile` (intentional public
+  contract change — see the route before/after list in this change set).
+- Out of scope: the 30/60-day delete/restore rules and central DLQ storage
+  (next task). The new schema must make them easy to add.
+- Never push. Destructive actions need my approval first (migrate reset,
+  deleting migrations, dropping tables). Never touch auth_db or user_db.
 
-- SUPER_ADMIN_EMAIL, SUPER_ADMIN_PASSWORD (required only when no
-  SUPER_ADMIN exists)
-- SUPER_ADMIN_FIRST_NAME, SUPER_ADMIN_LAST_NAME (optional, defaults
-  "Super" / "Admin")
-- Declare them as optional in the main env schema, because a deployment
-  that already has a SUPER_ADMIN must not need them. Validate them inside
-  the bootstrap, and only when it needs them.
-- Validate email format and reuse the SAME password rules used by the
-  admin invite accept schema. Do not write a second password policy.
+PHASE 0 — Check state
 
-STARTUP SEQUENCE (two phases)
-Phase A - before the server starts listening:
+- Run git status. If the previous identity cleanup has uncommitted or failing
+  work, tell me and wait. The build must be green before starting.
 
-1. Query the credential store: does any credential hold the SUPER_ADMIN
-   role? (check "any SUPER_ADMIN exists", not "this email exists")
-2. If yes: log one info line (no email, no secrets) and skip everything.
-3. If no: validate the env vars. If missing or invalid, abort startup
-   with a clear error message that names the problem (for example
-   "No SUPER_ADMIN exists and SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD
-   are not set or invalid"). Non-zero exit. Never print the password
-   value.
-   Phase B - after the server is listening (so health checks pass and
-   user-service has time to come up):
-4. Create the SUPER_ADMIN, retrying with exponential backoff (about 5
-   attempts, roughly 60 seconds total). If all attempts fail, log the
-   error and exit non-zero so the platform restarts the service and
-   tries again.
+PHASE 1 — Design report (NO code changes). Wait for my approval after this.
 
-CREATION RULES
+1. For every model and field in schema.prisma, grep the routes, DTOs,
+   services and repositories and report whether it is used. Mark each as
+   KEEP, REMOVE (unused), or DERIVE (computable from other fields), with
+   evidence.
+2. Propose the full final schema.prisma. Decisions to make, with my default
+   in brackets:
+   a. Merge Credential into User: one `users` table with passwordHash,
+   failedLoginAttempts, lockedUntil, lastLogin, plus email and role[] once.
+   Use Prisma `omit` so passwordHash is never returned by default. [merge]
+   b. Remove User.version (dead after the merge). [remove]
+   c. Deletion state: keep deletedAt and deletedBy only. Drop isActive,
+   deletionType, canReactivate; derive them. [simplify]
+   d. Move firstName, lastName, phone, avatar from the three profile tables
+   onto User; keep only role-specific data in the profile tables; drop
+   AdminProfile if empty. [propose; if the change touches response
+   shapes, explain how the DTO keeps them identical]
+   e. Remove CustomerStats (order-domain data). [remove]
+   f. Prune CustomerProfile to fields actually used (e.g. referralCode,
+   locale, timezone, signupSource, termsVersion). [prune]
+   g. Remove isBlocked/blockedAt/blockReason/blockedUntil if nothing uses
+   them. [report usage]
+   h. Remove duplicate indexes (unique already indexes) and the btree index
+   on the role array. Add only indexes backed by a real query. [do]
+   i. AdminInvite: `EXPIRED` removed from `AdminInviteStatus`; expiry is
+   derived from `expiresAt` (validate/accept reject past-expiry invites as
+   `INVALID`); `markExpired` deleted. Table kept — invites are the audit
+   trail. [done]
+   j. IdempotencyRecord: if used, move to Redis (SET NX with TTL); if
+   unused, delete. [report usage]
+   k. PasswordReset table: delete and move to Redis (Phase 4). [move]
+3. Report the migration plan (replace the baseline, with the exact commands,
+   and a check that DATABASE_URL points at identity_db and nowhere else).
+4. Report BEFORE metrics: models, fields, indexes, source line count, and
+   dependency count.
+   Use your advisor to critique the design before reporting.
 
-- Reuse the existing admin account provisioning path used by invite
-  accept: password hashing, credential creation, the HMAC-signed call to
-  user-service, the audit log repository. Do not write a second
-  implementation. Mirror whatever failure/compensation approach invite
-  accept uses, so both flows recover the same way.
-- Role is SUPER_ADMIN. Email is marked verified (no OTP). Audit log entry
-  with actor "system" and a clear action name. Never log the password or
-  its hash.
-- Convention: the route decides the role, never a payload field. If
-  user-service's /admins/profile creates only ADMIN today, add the
-  smallest change that lets it create a SUPER_ADMIN profile while keeping
-  that convention (for example one dedicated internal route such as
-  /admins/super-admin-profile, using the same provisioning function).
-  Before coding, state in one paragraph which option you chose and why,
-  then proceed. If you add an internal route, also add it to the
-  api-gateway internal-only block list and confirm it is blocked.
-- If a credential already exists for SUPER_ADMIN_EMAIL:
-  - with role SUPER_ADMIN: treat it as the existing super admin and
-    only make sure the user-service profile exists (idempotent retry
-    of the profile call with the same id).
-  - as a customer, seller, or plain ADMIN: do NOT convert it. Abort
-    with a clear error (admin identities never hold customer/seller
-    roles, and invites only create ADMIN).
-- Partial failure must converge on retry: if the credential was created
-  but the user-service profile was not, the next run finishes the job
-  with the same id, with no duplicates and no orphans. Report exactly
-  which partial states are possible and how each one recovers.
-- Multiple instances booting at the same time: rely on the unique email
-  constraint. A unique-violation means another instance already created
-  it; re-check and exit successfully. Do not add distributed locks.
-- Invite creation must remain ADMIN-only. Confirm there is no way to mint
-  a SUPER_ADMIN through the invite flow and add a test for it.
+PHASE 2 — Schema and migration (after approval)
 
-OUT OF SCOPE (do not build)
-Forced password change on first login, password rotation, a CLI, a
-first-run web setup page, background re-sync jobs.
+- Apply the approved schema and one baseline migration. Show me the migrate
+  reset command and the target database name before running it, and wait for
+  my approval.
+- Prisma `omit` configured so passwordHash is excluded by default and only
+  selected explicitly in login and password-change code.
+- Normalize email (trim and lowercase) at the Zod boundary so uniqueness
+  holds regardless of case.
 
-DOCS
+PHASE 3 — Code
 
-- Add the new env vars to .env.example with a comment.
-- Add a short ADR in the existing ADR directory (docs/adr): context,
-  decision (env-var bootstrap, conditional validation, two phases),
-  alternatives considered (CLI command, first-run setup page) and why they
-  were rejected, and the operational note that SUPER_ADMIN_PASSWORD can be
-  removed from the environment once the account exists, because the
-  bootstrap does nothing when a SUPER_ADMIN is present.
+- One user repository. Registration inserts a single user row (plus profile
+  and outbox event) in one transaction. Delete credential repository code,
+  duplicate lookups, and mappers that existed only to join the two tables.
+- Deleted/active state comes from one helper that reads deletedAt.
+- JWT payload and response shapes unchanged.
 
-TESTS
-Use the project test setup and a REAL Postgres for DB-backed tests. Fake
-user-service at the HTTP boundary with a controllable stub. If no real
-database is available, write the tests anyway and mark them "written, NOT
-run". Never report mocked-DB results as verified behavior.
+PHASE 4 — Password reset in Redis
 
-1. No SUPER_ADMIN, valid env: creates credential + profile call + audit
-   entry, role SUPER_ADMIN, email verified; can log in through
-   POST /admins/login.
-2. SUPER_ADMIN exists: nothing is created or changed, and the env vars
-   are not required.
-3. No SUPER_ADMIN and env missing or weak password: startup aborts with
-   a clear message and no secrets in the output.
-4. Email belongs to a customer/seller/admin credential: aborts, nothing
-   modified.
-5. user-service fails on the first attempts and then succeeds: retries
-   and ends with exactly one credential and one profile.
-6. Credential created but profile call failed, then rerun: converges
-   with the same id and no duplicates.
-7. Two bootstraps race: exactly one credential exists afterwards.
-8. The invite flow cannot produce SUPER_ADMIN.
+- Delete the PasswordReset model and its code.
+- forgot-password: generate a 32-byte random token. Store
+  `identity:pwreset:<sha256(token)>` → userId with a 30-minute TTL, and
+  `identity:pwreset:user:<userId>` → the same hash (replacing any previous
+  one, which invalidates the older link). Always return the same generic
+  response whether or not the email exists, and keep response timing similar.
+  Publish the existing password.reset.requested event through the outbox.
+- reset-password: hash the incoming token and consume it atomically with
+  GETDEL. Reject if missing. Update the password, revoke ALL of the user's
+  refresh token families, write an audit log entry, and delete the user key.
+- Rate limit both routes (existing limiter). Zod-validate everything.
 
-VERIFY
+PHASE 5 — Redis keys and cache
 
-- tsc --noEmit clean in auth-service and user-service; pnpm run
-  check-types and pnpm run build pass.
-- Boot auth-service twice against a real database and report both startup
-  logs (first run creates, second run skips).
+- Rename all key prefixes from auth:/user: to `identity:` per AGENTS.md
+  (`<service>:<purpose>:<id>`). Sessions are already invalid with the fresh
+  DB, so this is safe. Update every reader and writer in one commit and show
+  the old-to-new mapping.
+- Remove the user read cache (cacheManager, user cache keys, invalidation
+  calls) unless you can show a measured need. If you remove it, delete its
+  circuit breaker too if nothing else uses it.
 
-REPORT FORMAT
+PHASE 6 — Hardening (only what is missing)
 
-1. The design decision for user-service SUPER_ADMIN profile creation.
-2. Files added/changed per service.
-3. Partial-failure states and how each recovers.
-4. Test results (pass/fail/not run) with how to run them.
-5. Anything you did not do, and why.
+- Dummy bcrypt compare when the email does not exist, so login timing and
+  responses do not reveal accounts. Check bcrypt cost (12 is fine).
+- Login lockout is one atomic increment inside a transaction.
+- Revoke all refresh families on password change and password reset.
+- Admin list endpoints are paginated with a max page size.
+- Outbox retention: add a small cleanup to the shared poller in
+  packages/kafka that deletes COMPLETED rows older than 7 days, running about
+  hourly. Keep it minimal and show me the diff before committing, since it
+  touches a shared package.
+- Confirm no secrets or PII in logs, and that the Prisma pool max is 2.
+
+PHASE 7 — Tests and finish
+
+- Update the existing Vitest tests and add short tests for: password reset
+  token is single-use and expires, a new reset request invalidates the old
+  token, reset revokes sessions, registration creates a single user row
+  through the transaction client, and email normalization. About 10 more
+  tests at most, mocked, no Docker.
+- Build and typecheck the whole repo. Show BEFORE vs AFTER (models, fields,
+  indexes, lines, dependencies). Show the public route list and consumed event
+  contracts are unchanged.
+- Update README, AGENTS.md, and the identity ADR where they mention removed
+  tables.
+
+RULES
+
+- Stop and wait after Phase 1 and before the migrate reset in Phase 2.
+- One Conventional Commit per logical change, scope `identity` (or `kafka` for
+  the retention change), human authorship only, every commit builds.
+- camelCase files, no console.log, no empty catches, no bare any. No new
+  dependencies. Do not push.
+- If you think something should be done differently than described here,
+  say so in Phase 1 instead of silently changing the plan.

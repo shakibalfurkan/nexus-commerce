@@ -55,9 +55,9 @@ user-service: user/ (shared)   customer/   seller/   admin/
 - Each role module owns its schemas + routes; **no `role ===` branch remains**.
 - Login is split by client surface (`/customers/login`, `/sellers/login`,
   `/admins/login`). The password is verified once against the shared identity;
-  each surface then applies its own role gate. A missing profile is a
-  distinguishable `NO_CUSTOMER_PROFILE` / `NO_SELLER_PROFILE` (the password was
-  already correct), never a generic 401.
+  each surface then applies its own role gate (`User.role`, not a profile row).
+  A missing role is a distinguishable `NO_CUSTOMER_PROFILE` / `NO_SELLER_ROLE`
+  (the password was already correct), never a generic 401.
 - user-service keeps a shared `provisionAccount()` sequence (user row → role
   profile → audit → `user.registered` event, one transaction) and receives the
   profile write as a callback, so three role routes share one contract without a
@@ -100,11 +100,10 @@ user-service: user/ (shared)   customer/   seller/   admin/
 
 **3. Role changes propagate by Kafka event, from the owning service.**
 
-`POST /customers/me/become-seller` (user-service, authenticated CUSTOMER)
-attaches a `SellerProfile` to the existing user, adds `SELLER` to `users.role`,
-writes the audit log and emits `user.seller.profile.attached` — all in one
-transaction (outbox). `auth-service` consumes that event and adds `SELLER` to the
-credential's role list.
+`POST /customers/me/become-seller` (identity-service, authenticated CUSTOMER)
+adds `SELLER` to the account's `users.role`, writes the audit log and emits
+`user.seller.role.attached` — all in one transaction (outbox). No seller
+profile row is created; bio and verification belong to catalog-service.
 
 - The writer of each service's data stays its owner: user-service writes
   profiles + its own user record; auth-service writes credentials. No
@@ -119,9 +118,8 @@ credential's role list.
 **4. Events that produce no email must still validate.**
 
 `notification-service` consumes the shared `domain-events` topic, so its
-`DomainEventSchema` now accepts the domain events it does _not_ email
-(`seller.profile.requested`, `customer.profile.requested`,
-`user.seller.profile.attached`) and skips them via `isHandledDomainEvent`. Its
+`DomainEventSchema` accepts the domain events it does _not_ email (for example
+`user.seller.role.attached`) and skips them via `isHandledDomainEvent`. Its
 registry type maps only over emailed events. Before this, any such event on the
 topic was classified as malformed and routed to the DLQ as a poison message.
 
@@ -140,6 +138,7 @@ topic was classified as malformed and routed to the DLQ as a poison message.
 - **Two sources of role truth remain** (credential replica + user record),
   reconciled by events. Both are written by their owner and are union-only,
   which makes the reconciliation idempotent.
-- **Seller profile fields are limited to the schema** (name, phone, bio). Shop
-  name / payout / tax columns do not exist, so those are not collected; adding
-  them is a separate schema + PII decision, not a silent addition here.
+- **Seller identity is the `SELLER` value in `User.role`**; name and phone
+  live on the user record. Bio and verification belong to catalog-service and
+  are not stored here; adding them is a separate schema + PII decision, not a
+  silent addition here.

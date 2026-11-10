@@ -1,6 +1,6 @@
-# Auth Service
+# Identity Service
 
-Authentication and authorization microservice for the Nexus Commerce platform.
+Identity microservice (authentication, users, roles, admin operations, central DLQ storage) for the Nexus Commerce platform.
 
 ## Responsibilities
 
@@ -10,7 +10,7 @@ Authentication and authorization microservice for the Nexus Commerce platform.
 - Session management with refresh tokens
 - Role-based access control (RBAC)
 - Account lockout & security policies
-- User provisioning events (seller/customer profile requests)
+- Outbox events for registration, admin invites, role changes, deletion and restore
 - Audit logging
 
 ## Tech Stack
@@ -19,7 +19,7 @@ Authentication and authorization microservice for the Nexus Commerce platform.
 - **Framework:** Express 5
 - **Database:** PostgreSQL via Prisma ORM
 - **Cache:** Redis (Upstash)
-- **Messaging:** Kafka (event-driven profile provisioning)
+- **Messaging:** Kafka (domain events via the transactional outbox)
 - **Validation:** Zod
 
 ## Environment Variables
@@ -69,5 +69,3 @@ pnpm --filter=identity-service exec prisma migrate dev
 | POST   | `/auth/logout`             | Invalidate refresh token             |
 | POST   | `/auth/forgot-password`    | Request password reset               |
 | POST   | `/auth/reset-password`     | Reset password with token            |
-| POST   | `/auth/provision/seller`   | Request seller profile creation      |
-| POST   | `/auth/provision/customer` | Request customer profile creation    |
