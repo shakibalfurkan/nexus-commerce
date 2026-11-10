@@ -22,7 +22,6 @@ export interface ICreatedAdminInvite {
 
 export type TInviteValidationStatus =
   | "PENDING"
-  | "EXPIRED"
   | "CONSUMED"
   | "INVALID";
 

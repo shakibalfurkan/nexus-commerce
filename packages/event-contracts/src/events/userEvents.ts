@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 /**
- * user-service produced domain events.
+ * identity-service produced user domain events.
  */
 
 export const UserDomainEventTypes = {
   USER_REGISTERED: "user.registered",
-  SELLER_PROFILE_ATTACHED: "user.seller.profile.attached",
+  SELLER_ROLE_ATTACHED: "user.seller.role.attached",
   USER_DELETED: "user.deleted",
   USER_RESTORED: "user.restored",
 } as const;
@@ -30,12 +30,13 @@ export const UserRegisteredEventSchema = z.object({
 export type UserRegisteredEvent = z.infer<typeof UserRegisteredEventSchema>;
 
 /**
- * An existing account attached a seller profile (customer → also seller).
- * auth-service consumes it to add SELLER to the credential's role replica, so
- * the seller app can log in against the same identity.
+ * An existing account attached the SELLER role (customer → also seller).
+ * identity-service adds SELLER to the account's roles in the same transaction
+ * (no seller profile row is written), so the seller app can log in against
+ * the same identity.
  */
-export const SellerProfileAttachedEventSchema = z.object({
-  eventType: z.literal(UserDomainEventTypes.SELLER_PROFILE_ATTACHED),
+export const SellerRoleAttachedEventSchema = z.object({
+  eventType: z.literal(UserDomainEventTypes.SELLER_ROLE_ATTACHED),
   aggregateId: z.uuid(),
   payload: z.object({
     userId: z.uuid(),
@@ -43,8 +44,8 @@ export const SellerProfileAttachedEventSchema = z.object({
   }),
 });
 
-export type SellerProfileAttachedEvent = z.infer<
-  typeof SellerProfileAttachedEventSchema
+export type SellerRoleAttachedEvent = z.infer<
+  typeof SellerRoleAttachedEventSchema
 >;
 
 export const UserDeletedEventSchema = z.object({
@@ -73,7 +74,7 @@ export type UserRestoredEvent = z.infer<typeof UserRestoredEventSchema>;
 
 export const UserDomainEventSchema = z.discriminatedUnion("eventType", [
   UserRegisteredEventSchema,
-  SellerProfileAttachedEventSchema,
+  SellerRoleAttachedEventSchema,
   UserDeletedEventSchema,
   UserRestoredEventSchema,
 ]);

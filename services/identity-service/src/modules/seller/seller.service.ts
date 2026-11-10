@@ -9,7 +9,6 @@ import type {
 import type {
   ISellerRegisterRequestDTO,
   IVerifyRegistrationDTO,
-  ProvisionSellerProfileInput,
 } from "./seller.interface.js";
 import * as UserRepository from "../../repositories/user.js";
 import { provisionAccount } from "../users/provisionAccount.js";
@@ -17,8 +16,7 @@ import type { UserResponseDTO } from "../users/user.dto.js";
 
 /**
  * Seller-app flows. Registration reuses the shared OTP registration core from
- * `modules/auth` (no duplicated OTP logic) and provisions the seller profile in
- * user-service once the OTP is verified.
+ * `modules/auth` (no duplicated OTP logic).
  */
 
 const SELLER_SURFACE = "seller-web";
@@ -30,7 +28,6 @@ function toRegistrationProfile(
     firstName: payload.firstName,
     lastName: payload.lastName,
     ...(payload.phone ? { phone: payload.phone } : {}),
-    ...(payload.bio ? { bio: payload.bio } : {}),
   };
 }
 
@@ -73,10 +70,10 @@ async function resendSellerRegistrationOtp(
 }
 
 /**
- * An account without the SELLER role is rejected with `NO_SELLER_PROFILE`
+ * An account without the SELLER role is rejected with `NO_SELLER_ROLE`
  * (not a generic 401): the password was already correct, so the dashboard can
- * offer "create your seller profile" instead of "wrong password". That flow is
- * `POST /customers/me/become-seller` in user-service.
+ * offer to gain the seller role instead of "wrong password". That flow is
+ * `POST /customers/me/become-seller`.
  */
 async function sellerLogin(
   payload: ICredentialLoginInput,
@@ -91,8 +88,8 @@ async function sellerLogin(
 
   if (!credential.role.includes(UserRoles.SELLER)) {
     throw new BadRequestError(
-      "No seller profile exists for this account. Create one to start selling.",
-      "NO_SELLER_PROFILE",
+      "This account does not have the seller role. Gain it to start selling.",
+      "NO_SELLER_ROLE",
     );
   }
 

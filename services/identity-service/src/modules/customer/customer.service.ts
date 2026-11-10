@@ -21,14 +21,15 @@ import {
 import { prisma } from "../../lib/prisma.js";
 import * as UserRepository from "../../repositories/user.js";
 import { writeAuditLog } from "../../repositories/auditLog.js";
-import * as CredentialRepository from "../../repositories/credential.js";
+import { emitDomainEvent } from "@nexus/kafka";
+import { UserDomainEventTypes } from "@nexus/event-contracts";
 import { provisionAccount } from "../users/provisionAccount.js";
 import type { UserResponseDTO } from "../users/user.dto.js";
 
 /**
  * Customer-app flows. Registration keeps the existing CustomerRegisterRequest
  * shape (name, password confirmation, terms, marketing opt-in) and the existing
- * `auth:reg:CUSTOMER:<email>` cache convention; the OTP mechanics come from the
+ * `identity:reg:CUSTOMER:<email>` cache convention; the OTP mechanics come from the
  * shared auth module.
  *
  * Every entry point takes the request context so the customer surface guard
@@ -111,6 +112,11 @@ async function customerLogin(
   return AuthService.completeLogin(credential, UserRoles.CUSTOMER);
 }
 
+/**
+ * Attach the SELLER role to the caller's account in one transaction with the
+ * audit log and outbox event. No seller profile row is created — seller identity
+ * is the SELLER value in User.role; bio and verification belong to catalog-service.
+ */
 async function becomeSeller(
   payload: BecomeSellerInput,
   actor: { id: string; email: string },
@@ -134,44 +140,34 @@ async function becomeSeller(
 
   if (user.role.includes(UserRoles.SELLER)) {
     throw new ConflictError(
-      "A seller profile already exists on this account",
-      "sellerProfile",
+      "This account already has the seller role",
+      "sellerRole",
     );
   }
 
   await prisma.$transaction(async (tx) => {
-    await UserRepository.createSellerProfile(
-      actor.id,
-      payload.firstName,
-      payload.lastName,
-      payload.phone,
-      payload.bio,
-      tx,
-    );
-
-    await tx.credential.update({
-      where: { id: actor.id },
-      data: { role: { push: UserRoles.SELLER } },
-    });
-
     await UserRepository.addRole(actor.id, UserRoles.SELLER, tx);
 
     await writeAuditLog(tx, {
       actorId: actor.id,
-      action: "SELLER_PROFILE_ATTACHED",
+      action: "SELLER_ROLE_ATTACHED",
       targetId: actor.id,
       targetType: "User",
-      oldValues: { role: user.role } as any,
-      newValues: { role: [...user.role, UserRoles.SELLER] } as any,
+      oldValues: { role: user.role },
+      newValues: { role: [...user.role, UserRoles.SELLER] },
+    });
+
+    await emitDomainEvent(tx, {
+      eventType: UserDomainEventTypes.SELLER_ROLE_ATTACHED,
+      aggregateId: actor.id,
+      payload: { userId: actor.id, email: actor.email },
     });
   });
-
-  await UserRepository.invalidateUserCache(actor.id, actor.email);
 
   const updated = await UserRepository.findUserById(actor.id);
 
   if (!updated) {
-    throw new InternalServerError("Seller profile attachment failed");
+    throw new InternalServerError("Seller role attachment failed");
   }
 
   return updated;

@@ -4,7 +4,7 @@ import sendResponse from "../../utils/sendResponse.js";
 import { sendSessionResponse } from "../../utils/sendSessionResponse.js";
 import { readRequestContext } from "../../utils/requestContext.js";
 import { SellerService } from "./seller.service.js";
-import type { ISellerRegisterRequestDTO, ProvisionSellerProfileInput } from "./seller.interface.js";
+import type { ISellerRegisterRequestDTO } from "./seller.interface.js";
 
 const registerSeller = catchAsync(async (req: Request, res: Response) => {
   const payload: ISellerRegisterRequestDTO = {
@@ -14,7 +14,6 @@ const registerSeller = catchAsync(async (req: Request, res: Response) => {
     password: req.body.password,
     confirmPassword: req.body.confirmPassword,
     phone: req.body.phone,
-    bio: req.body.bio,
   };
 
   await SellerService.sellerRegisterRequest(payload, readRequestContext(req));

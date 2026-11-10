@@ -90,10 +90,3 @@ export async function reopen(
   return result.count === 1;
 }
 
-/** Lazily flips an expired pending invite so status history stays truthful. */
-export async function markExpired(id: string): Promise<void> {
-  await prisma.adminInvite.updateMany({
-    where: { id, status: AdminInviteStatus.PENDING },
-    data: { status: AdminInviteStatus.EXPIRED },
-  });
-}

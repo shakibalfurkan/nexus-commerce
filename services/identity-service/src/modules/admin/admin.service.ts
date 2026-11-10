@@ -9,7 +9,6 @@ import {
   UserDomainEventTypes,
 } from "@nexus/event-contracts";
 import { UserRoles } from "../../generated/prisma/enums.js";
-import * as CredentialRepository from "../../repositories/credential.js";
 import * as AdminInviteRepository from "../../repositories/adminInvite.js";
 import { AuthService } from "../auth/auth.service.js";
 import { writeAuditLog } from "../../repositories/auditLog.js";
@@ -96,7 +95,16 @@ async function createInvite(
   email: string,
   invitedById: string,
 ): Promise<ICreatedAdminInvite> {
-  const existingAccount = await CredentialRepository.findByEmail(email);
+  // Email is normalized (trimmed + lowercased) at the Zod boundary by the
+  // invite-creation schema. Normalize here too so any direct caller writes a
+  // lowercase email that the users check constraint accepts. Invite lookups
+  // (accept/validate) match on tokenHash, so invite email case never leaks
+  // into auth decisions.
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const existingAccount = await UserRepository.findUserByEmail(
+    normalizedEmail,
+  );
   if (existingAccount) {
     throw new ConflictError(
       "An account with this email address already exists",
@@ -120,27 +128,36 @@ async function createInvite(
       action: "ADMIN_INVITE_CREATED",
       targetId: invite.id,
       targetType: "AdminInvite",
-      newValues: { email, expiresAt: expiresAt.toISOString() },
+      newValues: {
+        email: normalizedEmail,
+        expiresAt: expiresAt.toISOString(),
+      },
     });
 
     await emitDomainEvent(tx, {
       eventType: AuthDomainEventTypes.ADMIN_INVITE_CREATED,
       aggregateId: invite.id,
       payload: {
-        email,
+        email: normalizedEmail,
         inviteLink,
         expiresAt: expiresAt.toISOString(),
       },
     });
 
-    return { id: invite.id, email, expiresAt: expiresAt.toISOString() };
+    return {
+      id: invite.id,
+      email: normalizedEmail,
+      expiresAt: expiresAt.toISOString(),
+    };
   });
 }
 
 /**
  * Read-only validation so the admin setup form can render an "expired or
- * invalid invite" state before asking for a password. Expired pending invites
- * are flipped to EXPIRED here, keeping the stored status truthful.
+ * invalid invite" state before asking for a password. Expiry is derived
+ * from `expiresAt`; a pending invite past its expiry is reported as
+ * `INVALID` — pending invites are never flipped to `EXPIRED` (that enum
+ * value no longer exists).
  */
 async function validateInvite(
   rawToken: string,
@@ -157,13 +174,8 @@ async function validateInvite(
     return { valid: false, status: "CONSUMED" };
   }
 
-  if (invite.status === "EXPIRED") {
-    return { valid: false, status: "EXPIRED" };
-  }
-
   if (invite.expiresAt <= new Date()) {
-    await AdminInviteRepository.markExpired(invite.id);
-    return { valid: false, status: "EXPIRED" };
+    return { valid: false, status: "INVALID" };
   }
 
   return {
@@ -177,10 +189,7 @@ async function validateInvite(
 /**
  * Consumes an invite: creates the ADMIN credential and marks the invite
  * CONSUMED in the SAME transaction, so there is no window in which the token is
- * spent but the account does not exist. The user-service admin profile is
- * provisioned right after; if that call fails, the transaction is compensated
- * (credential removed, invite back to PENDING) and the invitee can retry with
- * the same link.
+ * spent but the account does not exist.
  */
 async function acceptInvite(
   rawToken: string,
@@ -199,14 +208,13 @@ async function acceptInvite(
   }
 
   if (invite.expiresAt <= new Date()) {
-    await AdminInviteRepository.markExpired(invite.id);
     throw new BadRequestError(
       "This admin invite has expired",
       "INVITE_EXPIRED",
     );
   }
 
-  const existingAccount = await CredentialRepository.findByEmail(invite.email);
+  const existingAccount = await UserRepository.findUserByEmail(invite.email);
   if (existingAccount) {
     throw new ConflictError(
       "An account with this email address already exists",
@@ -221,12 +229,15 @@ async function acceptInvite(
 
   const id = crypto.randomUUID();
   await prisma.$transaction(async (tx) => {
-    await tx.credential.create({
+    await tx.user.create({
       data: {
         id,
         email: invite.email,
-        password: hashedPassword,
+        passwordHash: hashedPassword,
         role: [UserRoles.ADMIN],
+        firstName: payload.firstName,
+        lastName: payload.lastName,
+        phone: payload.phone ?? null,
       },
     });
 
@@ -242,13 +253,6 @@ async function acceptInvite(
         "INVITE_CONSUMED",
       );
     }
-
-    await UserRepository.createAdminProfile(
-      id,
-      payload.firstName,
-      payload.lastName,
-      tx,
-    );
 
     await writeAuditLog(tx, {
       actorId: id,

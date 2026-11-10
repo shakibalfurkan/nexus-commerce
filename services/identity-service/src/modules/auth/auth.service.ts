@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { prisma } from "../../lib/prisma.js";
 import { v5 as uuidv5 } from "uuid";
 import config from "../../config/index.js";
 import {
@@ -6,7 +7,6 @@ import {
   InternalServerError,
   UnauthorizedError,
 } from "@nexus/errors";
-import { prisma } from "../../lib/prisma.js";
 import { redis } from "../../lib/redis.js";
 import logger from "../../utils/logger.js";
 import {
@@ -19,7 +19,7 @@ import checkOtpRestrictions from "../../utils/otp/checkOtpRestrictions.js";
 import trackOtpRequests from "../../utils/otp/trackOtpRequests.js";
 import { OtpPurpose } from "../../constant/otp.js";
 import { UserRoles } from "../../generated/prisma/enums.js";
-import type { Credential } from "../../generated/prisma/client.js";
+import type { User as Credential } from "../../generated/prisma/client.js";
 import { emitDomainEvent } from "@nexus/kafka";
 import { AuthDomainEventTypes } from "@nexus/event-contracts";
 import { buildJwtPayload } from "../../utils/token/buildJwtPayload.js";
@@ -33,8 +33,8 @@ import {
   revokeRefreshToken,
   revokeTokenFamily,
   rotateRefreshToken,
+  revokeAllRefreshTokens,
 } from "../../repositories/refreshToken.js";
-import * as CredentialRepository from "../../repositories/credential.js";
 import { writeAuditLog } from "../../repositories/auditLog.js";
 import * as UserRepository from "../../repositories/user.js";
 import { provisionAccount } from "../users/provisionAccount.js";
@@ -65,7 +65,6 @@ import type {
  *  - session issuance / refresh / logout
  *  - password reset
  *  - the OTP-backed registration core, reused by `customer/` and `seller/`
- *  - the role replica sync consumed from user-service events
  *
  * Role modules own only their schemas, routes and role gate.
  */
@@ -89,11 +88,11 @@ function isAdminRole(role: UserRoles): boolean {
 }
 
 function registrationKey(role: TRegisterableRole, email: string): string {
-  return `auth:reg:${role}:${email}`;
+  return `identity:reg:${role}:${email}`;
 }
 
 function registrationOtpKey(email: string): string {
-  return `auth:otp:${OtpPurpose.EMAIL_VERIFICATION}:${email}`;
+  return `identity:otp:${OtpPurpose.EMAIL_VERIFICATION}:${email}`;
 }
 
 // ─── Client surface guard (tamper detection) ───
@@ -139,23 +138,24 @@ export async function verifyCredentials(
   email: string,
   password: string,
 ): Promise<Credential> {
-  const credential = await CredentialRepository.findByEmail(email);
+  const user = await prisma.user.findUnique({
+    where: { email },
+    omit: { passwordHash: false },
+  });
 
-  if (!credential) {
+  if (!user) {
+    await isPasswordMatched(password, "$2b$12$abcdefghijklmnopqrstuv");
     throw new UnauthorizedError("Invalid email or password");
   }
 
-  const isPasswordValid = await isPasswordMatched(
-    password,
-    credential.password,
-  );
+  const isPasswordValid = await isPasswordMatched(password, user.passwordHash);
 
   if (!isPasswordValid) {
-    await handleFailedLogin(credential.id);
+    await handleFailedLogin(user.id);
     throw new UnauthorizedError("Invalid email or password");
   }
 
-  return credential;
+  return user as unknown as Credential;
 }
 
 async function issueSession(
@@ -192,7 +192,7 @@ async function completeLogin(
   credential: Credential,
   activeRole: UserRoles,
 ): Promise<IAuthResult> {
-  const user = await UserRepository.findUserById(credential.id);
+  const user = await UserRepository.findUserByIdIncludingDeleted(credential.id);
 
   if (user?.deletedAt) {
     const graceMs = 30 * 24 * 60 * 60 * 1000;
@@ -204,15 +204,7 @@ async function completeLogin(
     throw new UnauthorizedError("Invalid email or password");
   }
 
-  if (user?.isBlocked) {
-    throw new UnauthorizedError(
-      `Account is blocked until ${user.blockedUntil}`,
-    );
-  }
-
-  if (user && !user.isActive) {
-    throw new UnauthorizedError("Account is deactivated");
-  }
+// (dead account-state checks removed; derived from deletedAt)
 
   checkLockout(credential);
   await resetLoginAttempts(credential.id);
@@ -247,7 +239,7 @@ async function startRegistration(
 ): Promise<void> {
   const { role, email, password, firstName, profile } = input;
 
-  const existing = await CredentialRepository.findByEmail(email);
+  const existing = await UserRepository.findUserByEmail(email);
   if (existing) {
     throw new BadRequestError("Email already in use", "email");
   }
@@ -297,9 +289,9 @@ async function resendRegistrationOtp(
 
 /**
  * Stage 2: verify the OTP, create the credential and provision the owner's
- * profile in user-service (the source of truth for user state). A failed
- * provisioning call rolls the credential back so no half-registered account can
- * exist, then the client can retry the whole flow.
+ * account (user row + role profile + audit + outbox event) in one
+ * transaction. A failed step rolls the whole transaction back so no
+ * half-registered account can exist; the client can retry the whole flow.
  */
 async function completeRegistration(
   input: ICompleteRegistrationInput,
@@ -321,12 +313,26 @@ async function completeRegistration(
     phone?: string;
     avatar?: string;
     dateOfBirth?: string;
-    bio?: string;
+    acceptTerms?: boolean;
+    marketingOptIn?: boolean;
   };
 
   const id = crypto.randomUUID();
 
-  const user = await provisionAccount({
+  const termsAcceptedAt =
+    role === UserRoles.CUSTOMER && profile.acceptTerms
+      ? new Date()
+      : undefined;
+
+  const marketingOptInAt =
+    role === UserRoles.CUSTOMER && profile.marketingOptIn === true
+      ? new Date()
+      : undefined;
+
+  const marketingOptInFlag =
+    role === UserRoles.CUSTOMER && profile.marketingOptIn === true;
+
+  await provisionAccount({
     id,
     email: registration.email,
     password: registration.password,
@@ -338,27 +344,18 @@ async function completeRegistration(
       if (role === UserRoles.CUSTOMER) {
         return UserRepository.createCustomerProfile(
           id,
-          profile.firstName,
-          profile.lastName,
-          profile.phone,
-          profile.avatar,
           profile.dateOfBirth,
+          marketingOptInFlag,
+          termsAcceptedAt,
+          marketingOptInAt,
           tx,
         );
       }
-      return UserRepository.createSellerProfile(
-        id,
-        profile.firstName,
-        profile.lastName,
-        profile.phone,
-        profile.bio,
-        tx,
-      );
+      return Promise.resolve(undefined);
     },
   });
-
-  const credential = await CredentialRepository.findById(id);
-  if (!credential) {
+  const createdUser = await UserRepository.findUserById(id);
+  if (!createdUser) {
     throw new InternalServerError("User registration failed. Please try again.");
   }
 
@@ -371,7 +368,8 @@ async function completeRegistration(
       ),
     );
 
-  return issueSession(credential, role);
+  const typedUser = createdUser as unknown as Credential; // Prisma types omit passwordHash; session only needs id/email/role
+  return issueSession(typedUser, role);
 }
 
 // ─── Refresh token / logout ───
@@ -465,38 +463,33 @@ const requestPasswordReset = async (
   email: string,
   clientType: string | undefined,
 ): Promise<void> => {
-  const credential = await CredentialRepository.findByEmail(email);
+  const user = await UserRepository.findUserByEmail(email);
 
-  if (!credential) {
-    // Never reveal whether an account exists.
+  if (!user) {
+    // Keep timing similar and never reveal whether an account exists.
+    await isPasswordMatched("dummy", "$2b$12$abcdefghijklmnopqrstuv");
     return;
   }
 
-  const resetToken = generateToken(
-    {
-      id: credential.id,
-      role: credential.role,
-      email: credential.email,
-      tokenType: "password_reset",
-    },
-    config.jwt.password_reset_token_secret,
-    config.jwt.password_reset_token_expires_in,
-  );
+  const token = crypto.randomBytes(32).toString("hex");
+  const tokenHash = crypto
+    .createHash("sha256")
+    .update(token)
+    .digest("hex");
 
-  await prisma.passwordReset.create({
-    data: {
-      credentialId: credential.id,
-      resetToken,
-      expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS),
-    },
-  });
+  const tokenKey = `identity:pwreset:${tokenHash}`;
+  const userKey = `identity:pwreset:user:${user.id}`;
 
-  const resetUiLink = `${resolveResetPage(clientType)}?resetToken=${resetToken}`;
+  // Replacing any previous hash invalidates older reset links.
+  await redis.set(userKey, tokenHash, "EX", 30 * 60);
+  await redis.set(tokenKey, user.id, "EX", 30 * 60);
+
+  const resetUiLink = `${resolveResetPage(clientType)}?resetToken=${token}`;
 
   await prisma.$transaction(async (tx) => {
     await emitDomainEvent(tx, {
       eventType: AuthDomainEventTypes.PASSWORD_RESET_REQUESTED,
-      aggregateId: credential.id,
+      aggregateId: user.id,
       payload: { email, resetUiLink },
     });
   });
@@ -508,20 +501,22 @@ const verifyPasswordReset = async (payload: {
 }): Promise<void> => {
   const { resetToken, newPassword } = payload;
 
-  const resetRecord = await prisma.passwordReset.findUnique({
-    where: { resetToken },
-  });
+  const tokenHash = crypto
+    .createHash("sha256")
+    .update(resetToken)
+    .digest("hex");
 
-  if (!resetRecord) {
+  const tokenKey = `identity:pwreset:${tokenHash}`;
+
+  const userId = await redis.getdel(tokenKey);
+  if (!userId) {
     throw new BadRequestError("Invalid or expired reset token");
   }
 
-  if (resetRecord.usedAt) {
-    throw new BadRequestError("Reset token has already been used");
-  }
-
-  if (resetRecord.expiresAt < new Date()) {
-    throw new BadRequestError("Reset token has expired");
+  const userKey = `identity:pwreset:user:${userId}`;
+  const storedHash = await redis.get(userKey);
+  if (storedHash !== tokenHash) {
+    throw new BadRequestError("Invalid or expired reset token");
   }
 
   const hashedPassword = await hashPassword(
@@ -529,27 +524,30 @@ const verifyPasswordReset = async (payload: {
     config.bcrypt_salt_round,
   );
 
-  await prisma.$transaction([
-    prisma.credential.update({
-      where: { id: resetRecord.credentialId },
-      data: { password: hashedPassword },
-    }),
-    prisma.passwordReset.update({
-      where: { id: resetRecord.id },
-      data: { usedAt: new Date() },
-    }),
-  ]);
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: userId },
+      data: { passwordHash: hashedPassword },
+    });
+
+    await writeAuditLog(tx, {
+      actorId: userId,
+      action: "PASSWORD_RESET",
+      targetId: userId,
+      targetType: "User",
+    });
+  });
+
+  await revokeAllRefreshTokens(userId);
+  await redis.del(userKey);
 };
 
 const requestAccountRestore = async (email: string): Promise<void> => {
-  const credential = await CredentialRepository.findByEmail(email);
-  const user = credential
-    ? await UserRepository.findUserById(credential.id)
-    : null;
-  if (!credential || !user?.deletedAt) return;
+  const u = await UserRepository.findUserByEmailIncludingDeleted(email);
+  if (!u?.deletedAt) return;
 
   const graceMs = 30 * 24 * 60 * 60 * 1000;
-  const deletedAt = new Date(user.deletedAt);
+  const deletedAt = new Date(u.deletedAt);
   if (Date.now() - deletedAt.getTime() > graceMs) {
     return;
   }
@@ -560,13 +558,13 @@ const requestAccountRestore = async (email: string): Promise<void> => {
     .update(otp)
     .digest("hex");
 
-  const key = `auth:restore:${credential.id}`;
+  const key = `identity:restore:${u.id}`;
   await redis.set(key, hashed, "EX", 600);
 
   await prisma.$transaction(async (tx) => {
     await emitDomainEvent(tx, {
       eventType: AuthDomainEventTypes.ACCOUNT_RESTORE_REQUESTED,
-      aggregateId: credential.id,
+      aggregateId: u.id,
       payload: { email, otp },
     });
   });
@@ -576,15 +574,15 @@ const verifyAccountRestore = async (
   email: string,
   otp: string,
 ): Promise<void> => {
-  const credential = await CredentialRepository.findByEmail(email);
-  const user = credential
-    ? await UserRepository.findUserById(credential.id)
+  const raw = await prisma.user.findUnique({ where: { email } });
+  const user = raw
+    ? await UserRepository.findUserByIdIncludingDeleted(raw.id)
     : null;
-  if (!credential || !user?.deletedAt) {
+  if (!user?.deletedAt) {
     throw new BadRequestError("Invalid or expired restore request");
   }
 
-  const key = `auth:restore:${credential.id}`;
+  const key = `identity:restore:${user.id}`;
   const stored = await redis.get(key);
   if (!stored) {
     throw new BadRequestError("Invalid or expired restore request");
@@ -603,7 +601,7 @@ const verifyAccountRestore = async (
 
   await redis.del(key);
 
-  await UserService.restoreUser(credential.id, credential.id);
+  await UserService.restoreUser(user.id, user.id);
 };
 
 export const AuthService = {

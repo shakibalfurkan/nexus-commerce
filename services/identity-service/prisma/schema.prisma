@@ -8,197 +8,47 @@ datasource db {
 }
 
 // ─── Identity ───
-// Credential holds auth/security state; User holds profile/state. Linked 1:1 by id.
-// Written together in one transaction. Deletion state lives ONLY in User.
+// Single `users` table owns auth + profile identity state. Deletion state lives
+// ONLY in `deletedAt`/`deletedBy`; everything else is derived.
 
-model Credential {
-  id       String      @id @default(uuid())
-  email    String      @unique
-  password String
-  role     UserRoles[]
+model User {
+  id          String      @id @default(uuid())
+  email       String      @unique
+  passwordHash String // hashed; globally omitted by the Prisma client (see prisma.ts)
+
+  role UserRoles[]
+
+  firstName String
+  lastName  String
+  phone     String?
+  avatar    String?
 
   // auth-owned security fields
   lastLogin           DateTime?
   failedLoginAttempts Int       @default(0)
   lockedUntil         DateTime?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  passwordResets PasswordReset[]
-
-  @@index([email])
-  @@index([role])
-  @@map("credentials")
-}
-
-model User {
-  id    String      @id
-  email String      @unique
-  role  UserRoles[]
-  version Int       @default(0)
-
-  // single source of truth for deletion state
-  isActive  Boolean @default(true)
-  isBlocked Boolean @default(false)
-
-  blockedAt    DateTime?
-  blockReason  String?
-  blockedUntil DateTime?
-
-  deletedAt        DateTime?
-  deletedBy        DeletedBy?
-  canReactivate    Boolean       @default(true)
-  deletionType     DeletionType?
+  deletedAt DateTime?
+  deletedBy DeletedBy?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   customerProfile CustomerProfile?
-  sellerProfile   SellerProfile?
-  adminProfile    AdminProfile?
+  adminInvitesInvited AdminInvite[] @relation("InvitedBy")
+  adminInvitesConsumed AdminInvite[] @relation("ConsumedBy")
 
-  @@index([email])
-  @@index([isActive, role])
-  @@index([isBlocked, isActive])
-  @@index([deletedAt])
   @@map("users")
 }
 
-model PasswordReset {
-  id           String    @id @default(uuid())
-  credentialId String
-  resetToken   String    @unique
-  expiresAt    DateTime
-  usedAt       DateTime?
-  createdAt    DateTime  @default(now())
-
-  credential Credential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
-
-  @@index([resetToken])
-  @@index([credentialId])
-  @@map("password_resets")
-}
-
-model AdminInvite {
-  id           String            @id @default(uuid())
-  email        String
-  tokenHash    String            @unique
-  status       AdminInviteStatus @default(PENDING)
-  invitedById  String
-  expiresAt    DateTime
-  consumedAt   DateTime?
-  consumedById String?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([email])
-  @@index([status, expiresAt])
-  @@map("admin_invites")
-}
-
-model AuditLog {
-  id         String  @id @default(uuid())
-  actorId    String
-  action     String
-  targetId   String
-  targetType String
-  oldValues  Json?
-  newValues  Json?
-  diff       Json?
-  ipAddress  String?
-  userAgent  String?
-  metadata   Json?
-
-  createdAt DateTime @default(now())
-
-  @@index([actorId])
-  @@index([targetId, targetType])
-  @@index([action, createdAt])
-  @@index([createdAt])
-  @@map("audit_logs")
-}
-
-model OutboxEvent {
-  id          String  @id @default(uuid())
-  aggregateId String
-  eventType   String
-  payload     Json
-  traceparent String?
-
-  status      OutboxStatus @default(PENDING)
-  retryCount  Int          @default(0)
-  maxRetries  Int          @default(5)
-  lastError   String?
-  lockedAt    DateTime?
-  lockedBy    String?
-  processedAt DateTime?
-  createdAt   DateTime     @default(now())
-
-  @@index([status, lockedAt, createdAt], name: "idx_outbox_polling")
-  @@index([status, createdAt])
-  @@index([status, lockedAt])
-  @@index([aggregateId])
-  @@map("outbox_events")
-}
-
-model IdempotencyRecord {
-  id                 String   @id
-  key                String   @unique
-  responseStatusCode Int
-  responseBody       Json?
-  expiresAt          DateTime
-
-  createdAt DateTime @default(now())
-
-  @@index([expiresAt])
-  @@map("idempotency_records")
-}
-
-model DeadLetterEvent {
-  id            String  @id @default(uuid())
-  sourceService String
-  eventId       String
-  eventType     String?
-  failureStage  String
-  errorMessage  String
-  payload       Json?
-  traceparent   String?
-  correlationId String?
-  createdAt     DateTime @default(now())
-
-  @@unique([sourceService, eventId])
-  @@index([sourceService, createdAt])
-  @@index([eventType])
-  @@map("dead_letter_events")
-}
-
-// ─── Profiles ───
-
 model CustomerProfile {
-  id     String @id @default(uuid())
-  userId String @unique
+  id             String @id @default(uuid())
+  userId         String @unique
 
-  firstName       String
-  lastName        String
-  phone           String?
-  phoneVerifiedAt DateTime?
-  avatar          String?
-  dateOfBirth     DateTime?
-
-  locale            String @default("en-US")
-  timezone          String @default("UTC")
-  preferredCurrency String @default("USD")
-
-  termsAcceptedAt  DateTime?
-  termsVersion     String?
-  marketingOptIn   Boolean   @default(false)
+  dateOfBirth    DateTime?
+  marketingOptIn Boolean   @default(false)
+  termsAcceptedAt DateTime?
   marketingOptInAt DateTime?
-
-  signupSource   String?
-  referralCode   String  @unique
-  referredByCode String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -207,7 +57,6 @@ model CustomerProfile {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([createdAt])
   @@map("customer_profiles")
 }
 
@@ -231,54 +80,84 @@ model ShippingAddress {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([profileId])
   @@index([profileId, isDefault])
   @@map("shipping_addresses")
 }
 
-model SellerProfile {
-  id        String  @id @default(uuid())
-  userId    String  @unique
-  firstName String
-  lastName  String
-  phone     String?
-  avatar    String?
-  bio       String?
+model AdminInvite {
+  id           String            @id @default(uuid())
+  email        String
+  tokenHash    String            @unique
+  status       AdminInviteStatus @default(PENDING)
+  invitedById  String
+  invitedBy    User            @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  consumedById String?
+  consumedBy   User?           @relation("ConsumedBy", fields: [consumedById], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("seller_profiles")
+  @@map("admin_invites")
 }
 
-model AdminProfile {
-  id        String  @id @default(uuid())
-  userId    String  @unique
-  firstName String
-  lastName  String
-  phone     String?
-  avatar    String?
+model AuditLog {
+  id         String  @id @default(uuid())
+  actorId    String
+  action     String
+  targetId   String
+  targetType String
+  oldValues  Json?
+  newValues  Json?
+  diff       Json?
+  ipAddress  String?
+  userAgent  String?
+  metadata   Json?
 
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("admin_profiles")
+  @@index([actorId])
+  @@index([targetId, targetType])
+  @@map("audit_logs")
 }
 
-model CustomerStats {
-  customerProfileId String @id
+model OutboxEvent {
+  id          String  @id @default(uuid())
+  aggregateId String
+  eventType   String
+  payload     Json
+  traceparent String?
 
-  lifetimeValue Decimal   @default(0) @db.Decimal(12, 2)
-  orderCount    Int       @default(0)
-  lastOrderAt   DateTime?
-  loyaltyPoints Int       @default(0)
-  loyaltyTier   CustomerTier @default(BRONZE)
+  status      OutboxStatus @default(PENDING)
+  retryCount  Int          @default(0)
+  maxRetries  Int          @default(5)
+  lastError   String?
+  lockedAt    DateTime?
+  lockedBy    String?
+  processedAt DateTime?
+  createdAt   DateTime     @default(now())
 
-  @@map("customer_stats")
+  @@index([status, lockedAt, createdAt], name: "idx_outbox_polling")
+  @@map("outbox_events")
+}
+
+model DeadLetterEvent {
+  id            String  @id @default(uuid())
+  sourceService String
+  eventId       String
+  eventType     String?
+  failureStage  String
+  errorMessage  String
+  payload       Json?
+  traceparent   String?
+  correlationId String?
+  createdAt     DateTime @default(now())
+
+  @@unique([sourceService, eventId])
+  @@index([sourceService, createdAt])
+  @@index([eventType])
+  @@map("dead_letter_events")
 }
 
 // ─── Enums ───
@@ -288,11 +167,6 @@ enum UserRoles {
   ADMIN
   SELLER
   CUSTOMER
-}
-
-enum DeletionType {
-  SOFT
-  PERMANENT
 }
 
 enum DeletedBy {
@@ -310,13 +184,4 @@ enum OutboxStatus {
 enum AdminInviteStatus {
   PENDING
   CONSUMED
-  EXPIRED
-}
-
-enum CustomerTier {
-  BRONZE
-  SILVER
-  GOLD
-  PLATINUM
-  DIAMOND
 }
