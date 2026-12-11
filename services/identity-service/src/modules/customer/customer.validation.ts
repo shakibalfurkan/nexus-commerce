@@ -1,83 +1,49 @@
 import z from "zod";
 import { AuthValidation } from "../auth/auth.validation.js";
 import {
-  avatarField,
-  bioField,
-  dateOfBirthField,
-  emailField,
+  // avatarField,
+  // dateOfBirthField,
   firstNameField,
   lastNameField,
   phoneField,
-  uuidField,
 } from "../users/profileFields.js";
+import { provisioningBodySchema } from "../users/provisioning.validation.js";
 
 /**
- * Customer-app schemas. Only the fields a customer app collects differ from the
- * seller app — email/password/OTP rules come from the shared auth primitives.
+ * Customer-app schemas. Shared registration fields come from
+ * `AuthValidation.registrationBodySchema`; provisioning extends the common
+ * body with the customer-only profile fields.
  */
 
 const CustomerRegisterRequestSchema = z.object({
-  body: z
-    .object({
-      firstName: z.string().min(1, "First name is required"),
-      lastName: z.string().min(1, "Last name is required"),
-      email: AuthValidation.emailSchema,
-      password: AuthValidation.passwordSchema,
-      confirmPassword: z.string().min(1, "Please confirm your password"),
-      acceptTerms: z.boolean().refine((val) => val === true, {
-        message: "You must accept the Terms and Conditions to register",
-      }),
-      marketingOptIn: z.boolean().optional().default(false),
-    })
-    .refine((data) => data.password === data.confirmPassword, {
-      message: "Passwords do not match",
-      path: ["confirmPassword"],
+  body: AuthValidation.registrationBodySchema.extend({
+    acceptTerms: z.boolean().refine((val) => val === true, {
+      message: "You must accept the Terms and Conditions to register",
     }),
-});
-
-const verifyRegistrationSchema = z.object({
-  body: z.object({
-    email: AuthValidation.emailSchema,
-    otp: AuthValidation.otpSchema,
+    marketingOptIn: z.boolean().optional().default(false),
   }),
 });
 
-const resendOtpSchema = z.object({
-  body: z.object({
-    email: AuthValidation.emailSchema,
-  }),
-});
+// const provisioningSchema = z.object({
+//   body: provisioningBodySchema.extend({
+//     profile: provisioningBodySchema.shape.profile.extend({
+//       avatar: avatarField.optional(),
+//       dateOfBirth: dateOfBirthField.optional(),
+//     }),
+//   }),
+// });
 
-const provisioningSchema = z.object({
-  body: z.object({
-    id: uuidField,
-    email: emailField,
-    profile: z.object({
-      firstName: firstNameField,
-      lastName: lastNameField,
-      phone: phoneField.optional(),
-      avatar: avatarField.optional(),
-      dateOfBirth: dateOfBirthField.optional(),
-    }),
-  }),
-});
-
-/** Self-service: a customer attaches a seller profile to their own account. */
+/** Self-service: a customer attaches the seller role to their own account. */
 const becomeSellerSchema = z.object({
   body: z.object({
     firstName: firstNameField,
     lastName: lastNameField,
     phone: phoneField.optional(),
-    bio: bioField.optional(),
   }),
 });
 
-
-
 export const CustomerValidation = {
   CustomerRegisterRequestSchema,
-  provisioningSchema,
+  // provisioningSchema,
   becomeSellerSchema,
-  verifyRegistrationSchema,
-  resendOtpSchema,
 };

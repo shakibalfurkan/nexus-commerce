@@ -20,6 +20,7 @@ import {
 } from "@nexus/errors";
 import { prisma } from "../../lib/prisma.js";
 import * as UserRepository from "../../repositories/user.js";
+import { isAdminRole } from "../users/userRoles.js";
 import { writeAuditLog } from "../../repositories/auditLog.js";
 import { emitDomainEvent } from "@nexus/kafka";
 import { triggerOutbox } from "../../events/outboxPoller.js";
@@ -45,6 +46,8 @@ function toRegistrationProfile(
   return {
     firstName: payload.firstName,
     lastName: payload.lastName,
+    acceptTerms: payload.acceptTerms,
+    marketingOptIn: payload.marketingOptIn,
   };
 }
 
@@ -128,11 +131,6 @@ async function becomeSeller(
     throw new NotFoundError("User not found", "id");
   }
 
-  const ADMIN_ROLES: readonly UserRoles[] = [UserRoles.ADMIN, UserRoles.SUPER_ADMIN];
-  function isAdminRole(role: UserRoles): boolean {
-    return ADMIN_ROLES.includes(role);
-  }
-
   if (user.role.some(isAdminRole)) {
     throw new ForbiddenError(
       "Admin identities cannot gain customer or seller roles",
@@ -164,7 +162,6 @@ async function becomeSeller(
       payload: { userId: actor.id, email: actor.email },
     });
   });
-
   triggerOutbox();
 
   const updated = await UserRepository.findUserById(actor.id);

@@ -7,12 +7,12 @@ import { emitDomainEvent } from "@nexus/kafka";
 import { triggerOutbox } from "../../events/outboxPoller.js";
 import {
   AuthDomainEventTypes,
-  UserDomainEventTypes,
 } from "@nexus/event-contracts";
 import { UserRoles } from "../../generated/prisma/enums.js";
 import * as AdminInviteRepository from "../../repositories/adminInvite.js";
 import { AuthService } from "../auth/auth.service.js";
 import { writeAuditLog } from "../../repositories/auditLog.js";
+import { provisionAccount } from "../users/provisionAccount.js";
 import type {
   IAuthResult,
   ICredentialLoginInput,
@@ -24,6 +24,9 @@ import type {
   IInviteValidationResult,
 } from "./admin.interface.js";
 import * as UserRepository from "../../repositories/user.js";
+import { isAdminRole } from "../users/userRoles.js";
+import { normalizeEmail } from "../../utils/email.js";
+import { hashSha256Hex } from "../../utils/crypto.js";
 
 /**
  * Admin-app flows: login, invite creation (SUPER_ADMIN), invite validation and
@@ -39,11 +42,7 @@ const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 const INVITE_TOKEN_BYTES = 32;
 
 function hashInviteToken(rawToken: string): string {
-  return crypto.createHash("sha256").update(rawToken).digest("hex");
-}
-
-function isAdminRole(role: UserRoles): boolean {
-  return role === UserRoles.ADMIN || role === UserRoles.SUPER_ADMIN;
+  return hashSha256Hex(rawToken);
 }
 
 /**
@@ -101,7 +100,7 @@ async function createInvite(
   // lowercase email that the users check constraint accepts. Invite lookups
   // (accept/validate) match on tokenHash, so invite email case never leaks
   // into auth decisions.
-  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedEmail = normalizeEmail(email);
 
   const existingAccount = await UserRepository.findUserByEmail(
     normalizedEmail,
@@ -120,7 +119,7 @@ async function createInvite(
 
   const createdInvite = await prisma.$transaction(async (tx) => {
     const invite = await AdminInviteRepository.create(
-      { email, tokenHash, invitedById, expiresAt },
+      { email: normalizedEmail, tokenHash, invitedById, expiresAt },
       tx,
     );
 
@@ -218,67 +217,45 @@ async function acceptInvite(
     );
   }
 
-  const existingAccount = await UserRepository.findUserByEmail(invite.email);
-  if (existingAccount) {
-    throw new ConflictError(
-      "An account with this email address already exists",
-      "email",
-    );
-  }
-
   const hashedPassword = await hashPassword(
     payload.password,
     config.bcrypt_salt_round,
   );
 
   const id = crypto.randomUUID();
-  await prisma.$transaction(async (tx) => {
-    await tx.user.create({
-      data: {
+
+  await provisionAccount({
+    id,
+    email: invite.email,
+    password: hashedPassword,
+    role: UserRoles.ADMIN,
+    actorId: id,
+    firstName: payload.firstName,
+    lastName: payload.lastName,
+    ...(payload.phone ? { phone: payload.phone } : {}),
+    createRoleProfile: async (tx) => {
+      const consumed = await AdminInviteRepository.markConsumed(
+        invite.id,
         id,
-        email: invite.email,
-        passwordHash: hashedPassword,
-        role: [UserRoles.ADMIN],
-        firstName: payload.firstName,
-        lastName: payload.lastName,
-        phone: payload.phone ?? null,
-      },
-    });
-
-    const consumed = await AdminInviteRepository.markConsumed(
-      invite.id,
-      id,
-      tx,
-    );
-
-    if (!consumed) {
-      throw new ConflictError(
-        "This admin invite has already been used",
-        "INVITE_CONSUMED",
+        tx,
       );
-    }
 
-    await writeAuditLog(tx, {
-      actorId: id,
-      action: "ADMIN_INVITE_CONSUMED",
-      targetId: invite.id,
-      targetType: "AdminInvite",
-      oldValues: { status: "PENDING" },
-      newValues: { status: "CONSUMED", email: invite.email },
-    });
+      if (!consumed) {
+        throw new ConflictError(
+          "This admin invite has already been used",
+          "INVITE_CONSUMED",
+        );
+      }
 
-    await emitDomainEvent(tx, {
-      eventType: UserDomainEventTypes.USER_REGISTERED,
-      aggregateId: id,
-      payload: {
-        userId: id,
-        email: invite.email,
-        role: UserRoles.ADMIN,
-        firstName: payload.firstName,
-        lastName: payload.lastName,
-        createdAt: new Date().toISOString(),
-      },
-    });
+      await writeAuditLog(tx, {
+        actorId: id,
+        action: "ADMIN_INVITE_CONSUMED",
+        targetId: invite.id,
+        targetType: "AdminInvite",
+        oldValues: { status: "PENDING" },
+        newValues: { status: "CONSUMED", email: invite.email },
+      });
+    },
   });
 
   return { id, email: invite.email };

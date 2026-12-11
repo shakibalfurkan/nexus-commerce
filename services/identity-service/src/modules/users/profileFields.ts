@@ -9,8 +9,10 @@ import { z } from "zod";
 export const uuidField = z.uuid("Invalid UUID format");
 
 export const emailField = z
-  .email("Invalid email address")
-  .max(255, "Email must not exceed 255 characters");
+  .string("Email must be a string")
+  .trim()
+  .toLowerCase()
+  .pipe(z.email("Invalid email address"));
 
 export const firstNameField = z
   .string("First name must be a string")
@@ -30,10 +32,6 @@ export const avatarField = z
   .url("Avatar must be a valid URL")
   .max(2048, "Avatar URL must not exceed 2048 characters");
 
-export const dateOfBirthField = z
-  .string("Date of birth must be a string")
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date of birth must be in YYYY-MM-DD format");
-
-export const bioField = z
-  .string("Bio must be a string")
-  .max(500, "Bio must not exceed 500 characters");
+// export const dateOfBirthField = z
+//   .string("Date of birth must be a string")
+//   .regex(/^\d{4}-\d{2}-\d{2}$/, "Date of birth must be in YYYY-MM-DD format");

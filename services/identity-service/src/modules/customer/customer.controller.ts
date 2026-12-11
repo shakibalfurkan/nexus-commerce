@@ -79,9 +79,8 @@ const loginCustomerApp = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-
 /**
- * Authenticated CUSTOMER attaching a seller profile to their own account.
+ * Authenticated CUSTOMER attaching the SELLER role to their own account.
  * Ownership is enforced by using the token's subject — no id is accepted from
  * the body, so this endpoint cannot be used to modify someone else's account.
  */
@@ -90,7 +89,6 @@ const becomeSeller = catchAsync(async (req: Request, res: Response) => {
     firstName: req.body.firstName,
     lastName: req.body.lastName,
     phone: req.body.phone,
-    bio: req.body.bio,
   };
 
   const result = await CustomerService.becomeSeller(payload, {
@@ -101,11 +99,10 @@ const becomeSeller = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, {
     statusCode: 201,
     success: true,
-    message: "Seller profile created. The seller app can sign in shortly.",
+    message: "Seller role attached to your account. You can now sign in as a seller.",
     data: result,
   });
 });
-
 
 
 export const CustomerController = {

@@ -13,7 +13,8 @@ export interface IVerifyRegistrationDTO {
   email: string;
   otp: string;
 }
-/** Internal (auth-service → user-service) customer account provisioning. */
+
+/** Customer account provisioning inputs. */
 export interface ProvisionCustomerProfileInput {
   id: string;
   email: string;
@@ -25,10 +26,9 @@ export interface ProvisionCustomerProfileInput {
   dateOfBirth?: string | undefined;
 }
 
-/** Authenticated customer attaching a seller profile to their own account. */
+/** Authenticated customer attaching the seller role to their own account. */
 export interface BecomeSellerInput {
   firstName: string;
   lastName: string;
   phone?: string | undefined;
-  bio?: string | undefined;
 }

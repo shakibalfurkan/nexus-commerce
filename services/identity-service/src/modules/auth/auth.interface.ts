@@ -42,9 +42,8 @@ export interface IStartRegistrationInput {
   /** Used for the OTP email greeting and the resend path. */
   firstName: string;
   /**
-   * Role-specific fields collected at registration, replayed to user-service
-   * once the OTP is verified (no role key — the provisioning endpoint
-   * selects the role).
+   * Role-specific fields collected at registration and persisted with the
+   * account once the OTP is verified.
    */
   profile: Record<string, unknown>;
 }

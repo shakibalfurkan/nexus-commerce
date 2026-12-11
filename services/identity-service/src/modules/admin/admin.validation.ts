@@ -5,12 +5,12 @@ import {
   firstNameField,
   lastNameField,
   phoneField,
-  uuidField,
 } from "../users/profileFields.js";
+import { provisioningBodySchema } from "../users/provisioning.validation.js";
 
 const inviteCreationSchema = z.object({
   body: z.object({
-    email: AuthValidation.emailSchema,
+    email: emailField,
   }),
 });
 
@@ -21,23 +21,14 @@ const inviteCreationSchema = z.object({
 const inviteAcceptSchema = z.object({
   body: z.object({
     password: AuthValidation.passwordSchema,
-    firstName: z.string().min(1, "First name is required"),
-    lastName: z.string().min(1, "Last name is required"),
-    phone: AuthValidation.phoneSchema.optional(),
+    firstName: firstNameField,
+    lastName: lastNameField,
+    phone: phoneField.optional(),
   }),
 });
 
-
 const provisioningSchema = z.object({
-  body: z.object({
-    id: uuidField,
-    email: emailField,
-    profile: z.object({
-      firstName: firstNameField,
-      lastName: lastNameField,
-      phone: phoneField.optional(),
-    }),
-  }),
+  body: provisioningBodySchema,
 });
 
 export const AdminValidation = {
