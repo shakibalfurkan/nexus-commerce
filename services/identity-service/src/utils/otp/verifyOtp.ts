@@ -1,19 +1,23 @@
 import { BadRequestError } from "@nexus/errors";
-import { OtpPurpose, type TOtpPurpose } from "../../constant/otp.js";
+import config from "../../config/index.js";
+import { hmacSha256Hex, safeEqualHex } from "../crypto.js";
+import {
+  OtpPurpose,
+  OTP_BLOCK_SECONDS,
+  OTP_MAX_ATTEMPTS,
+  type TOtpPurpose,
+} from "../../constant/otp.js";
 import { redis } from "../../lib/redis.js";
-
-const MAX_ATTEMPTS = 3;
-const BLOCK_TIME = 30 * 60;
+import { otpKeys } from "./otpKeys.js";
 
 const verifyOtp = async (
   email: string,
   otp: string,
   purpose: TOtpPurpose = OtpPurpose.EMAIL_VERIFICATION,
-) => {
-  const purposeSuffix = `:${purpose}`;
-  const blockKey = `auth:otp_block:${email}${purposeSuffix}`;
-  const attemptKey = `auth:otp_attempts:${email}${purposeSuffix}`;
-  const otpKey = `auth:otp:${purpose}:${email}`;
+): Promise<void> => {
+  const blockKey = otpKeys.block(email, purpose);
+  const attemptKey = otpKeys.attempts(email, purpose);
+  const otpKey = otpKeys.otp(email, purpose);
 
   const isBlocked = await redis.get(blockKey);
   if (isBlocked) {
@@ -27,13 +31,18 @@ const verifyOtp = async (
     throw new BadRequestError("Invalid or Expired OTP");
   }
 
-  if (otp !== storedOtp) {
+  if (
+    !safeEqualHex(
+      hmacSha256Hex(otp, config.internal_service_secret!),
+      storedOtp,
+    )
+  ) {
     const failedAttempts = Number((await redis.get(attemptKey)) ?? 0) + 1;
 
-    if (failedAttempts > MAX_ATTEMPTS) {
+    if (failedAttempts > OTP_MAX_ATTEMPTS) {
       await redis
         .multi()
-        .set(blockKey, "blocked", "EX", BLOCK_TIME)
+        .set(blockKey, "blocked", "EX", OTP_BLOCK_SECONDS)
         .del(otpKey, attemptKey)
         .exec();
 
@@ -42,10 +51,15 @@ const verifyOtp = async (
       );
     }
 
-    await redis.set(attemptKey, failedAttempts.toString(), "EX", BLOCK_TIME);
+    await redis.set(
+      attemptKey,
+      failedAttempts.toString(),
+      "EX",
+      OTP_BLOCK_SECONDS,
+    );
 
     throw new BadRequestError(
-      `Invalid OTP. ${MAX_ATTEMPTS - failedAttempts} attempts left.`,
+      `Invalid OTP. ${OTP_MAX_ATTEMPTS - failedAttempts} attempts left.`,
     );
   }
 

@@ -1,7 +1,9 @@
-import crypto from "crypto";
 import type { Request, Response, NextFunction } from "express";
 import { UnauthorizedError } from "@nexus/errors";
 import config from "../config/index.js";
+import { hmacSha256Hex, safeEqualHex } from "../utils/crypto.js";
+
+const INTERNAL_SIGNATURE_WINDOW_MS = 5 * 60 * 1000;
 
 const verifyInternalCall = async (
   req: Request,
@@ -17,25 +19,22 @@ const verifyInternalCall = async (
 
   const requestTime = parseInt(timestamp as string);
   const now = Date.now();
-  const fiveMinutes = 5 * 60 * 1000;
 
-  if (Number.isNaN(requestTime) || now - requestTime > fiveMinutes) {
+  if (
+    Number.isNaN(requestTime) ||
+    now - requestTime > INTERNAL_SIGNATURE_WINDOW_MS
+  ) {
     throw new UnauthorizedError("Request timestamp expired");
   }
 
   const path = `${req.baseUrl}${req.path}`;
   const payload = `${req.method.toUpperCase()}:${path}:${timestamp}:${JSON.stringify(req.body ?? {})}`;
-  const expectedSignature = crypto
-    .createHmac("sha256", config.internal_service_secret!)
-    .update(payload)
-    .digest("hex");
+  const expectedSignature = hmacSha256Hex(
+    payload,
+    config.internal_service_secret!,
+  );
 
-  const sigBuf = Buffer.from(String(signature), "hex");
-  const expBuf = Buffer.from(expectedSignature, "hex");
-  if (
-    sigBuf.length !== expBuf.length ||
-    !crypto.timingSafeEqual(sigBuf, expBuf)
-  ) {
+  if (!safeEqualHex(String(signature), expectedSignature)) {
     throw new UnauthorizedError("Invalid internal service signature");
   }
 
