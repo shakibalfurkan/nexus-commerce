@@ -1,33 +1,34 @@
 import type { Response } from "express";
 import config from "../config/index.js";
+import { REFRESH_TOKEN_MAX_AGE_MS } from "../constant/session.js";
+
+/**
+ * One source of truth for cookie attributes. `clearCookie` must send exactly
+ * the attributes of `setCookie` or browsers keep the old cookie.
+ */
+const cookieAttributes = () => {
+  const isProd = config.node_env === "production";
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? ("none" as const) : ("lax" as const),
+    path: "/",
+    priority: "high" as const,
+  };
+};
 
 export const setCookie = (
   res: Response,
   tokenName: string,
   tokenValue: string,
-  maxAge: number = 7 * 24 * 60 * 60 * 1000,
+  maxAge: number = REFRESH_TOKEN_MAX_AGE_MS,
 ) => {
-  const isProd = config.node_env === "production";
-
-  const cookieOptions: Record<string, unknown> = {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? "none" : "lax",
+  res.cookie(tokenName, tokenValue, {
+    ...cookieAttributes(),
     maxAge,
-    path: "/",
-    priority: "high",
-  };
-
-  res.cookie(tokenName, tokenValue, cookieOptions);
+  });
 };
 
 export const clearCookie = (res: Response, tokenName: string): void => {
-  const isProd = config.node_env === "production";
-
-  res.clearCookie(tokenName, {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? ("strict" as const) : "lax",
-    path: "/",
-  });
+  res.clearCookie(tokenName, cookieAttributes());
 };

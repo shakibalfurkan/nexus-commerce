@@ -5,27 +5,41 @@ import { redis } from "../lib/redis.js";
 import logger from "../utils/logger.js";
 import { generateToken } from "../utils/token/generateToken.js";
 import type { buildJwtPayload } from "../utils/token/buildJwtPayload.js";
+import {
+  ABSOLUTE_SESSION_TTL_SECONDS,
+  REFRESH_TOKEN_TTL_SECONDS,
+} from "../constant/session.js";
+import { hashSha256Hex } from "../utils/crypto.js";
+import { identityKeys } from "../utils/identityKeys.js";
 
 /**
  * Redis-backed refresh token store (replaces the Postgres RefreshToken table).
  *
- * Key design: `auth:refresh:<credentialId>:<familyId>`
- * Value:      JSON { tokenHash: sha256(currentToken), createdAt }
- * TTL:        refresh token expiry (7d from issue, sliding on rotation) —
- *             Redis expires keys natively, so no isRevoked column or cleanup
- *             job is needed. A hash mismatch on lookup IS the reuse signal.
+ * Key design: `identity:refresh:<credentialId>:<familyId>`
+ * Value:      JSON {
+ *               tokenHash:        sha256(currentToken),
+ *               familyCreatedAt:  epoch ms of the first token in the family,
+ *               previousTokenHash / previousRotatedAt: the immediately
+ *                                 rotated token, kept for the grace window
+ *             }
+ * TTL:        until the token expires, capped by the family's absolute
+ *             lifetime (30 days from family creation) — rotation can shorten
+ *             the remaining TTL, never extend the session.
  *
  * Only the CURRENT token of a family is stored, so family-based revocation is
  * deleting a single key.
  */
 
-const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // matches REFRESH_TOKEN_EXPIRY (7d) semantics
-
-const refreshKey = (credentialId: string, familyId: string): string =>
-  `auth:refresh:${credentialId}:${familyId}`;
+/** Parsed refresh-token family record. */
+export interface RefreshTokenState {
+  tokenHash: string;
+  familyCreatedAt: number;
+  previousTokenHash?: string;
+  previousRotatedAt?: number;
+}
 
 export function hashRefreshToken(token: string): string {
-  return crypto.createHash("sha256").update(token).digest("hex");
+  return hashSha256Hex(token);
 }
 
 const signRefreshToken = (
@@ -38,10 +52,20 @@ const signRefreshToken = (
     config.jwt.refresh_token_expires_in,
   );
 
-const buildStoredValue = (token: string): string =>
+const buildStoredValue = (
+  token: string,
+  familyCreatedAt: number,
+  previous?: { tokenHash: string; rotatedAt: number },
+): string =>
   JSON.stringify({
     tokenHash: hashRefreshToken(token),
-    createdAt: new Date().toISOString(),
+    familyCreatedAt,
+    ...(previous
+      ? {
+          previousTokenHash: previous.tokenHash,
+          previousRotatedAt: previous.rotatedAt,
+        }
+      : {}),
   });
 
 // Atomic compare-hash-then-overwrite for rotation: only succeeds if the stored
@@ -65,29 +89,57 @@ export async function issueRefreshToken(
 ): Promise<{ token: string; familyId: string }> {
   const family = familyId ?? crypto.randomUUID();
   const token = signRefreshToken(payload, family);
+  const familyCreatedAt = Date.now();
+  const ttl = Math.min(REFRESH_TOKEN_TTL_SECONDS, ABSOLUTE_SESSION_TTL_SECONDS);
 
   await redis.set(
-    refreshKey(credentialId, family),
-    buildStoredValue(token),
+    identityKeys.refreshToken(credentialId, family),
+    buildStoredValue(token, familyCreatedAt),
     "EX",
-    REFRESH_TOKEN_TTL_SECONDS,
+    ttl,
   );
 
   return { token, familyId: family };
 }
 
-export async function findActiveTokenHash(
+export async function findRefreshTokenState(
   credentialId: string,
   familyId: string,
-): Promise<string | null> {
-  const raw = await redis.get(refreshKey(credentialId, familyId));
+): Promise<RefreshTokenState | null> {
+  const raw = await redis.get(identityKeys.refreshToken(credentialId, familyId));
   if (!raw) {
     return null; // expired (past TTL) or already revoked
   }
 
   try {
-    const parsed = JSON.parse(raw) as { tokenHash?: string };
-    return parsed.tokenHash ?? null;
+    const parsed = JSON.parse(raw) as {
+      tokenHash?: string;
+      familyCreatedAt?: number;
+      createdAt?: string;
+      previousTokenHash?: string;
+      previousRotatedAt?: number;
+    };
+    if (!parsed.tokenHash) {
+      return null;
+    }
+
+    // Rows written before absolute sessions existed only carry `createdAt`;
+    // use it as the family start so an in-flight session is not extended.
+    const familyCreatedAt =
+      typeof parsed.familyCreatedAt === "number"
+        ? parsed.familyCreatedAt
+        : Date.parse(parsed.createdAt ?? "") || Date.now();
+
+    return {
+      tokenHash: parsed.tokenHash,
+      familyCreatedAt,
+      ...(parsed.previousTokenHash
+        ? { previousTokenHash: parsed.previousTokenHash }
+        : {}),
+      ...(typeof parsed.previousRotatedAt === "number"
+        ? { previousRotatedAt: parsed.previousRotatedAt }
+        : {}),
+    };
   } catch {
     logger.warn(
       `[RefreshTokenRepo] Corrupt value at refresh key — treating as revoked`,
@@ -102,16 +154,29 @@ export async function rotateRefreshToken(
   familyId: string,
   expectedTokenHash: string,
   payload: ReturnType<typeof buildJwtPayload>,
+  familyCreatedAt: number,
 ): Promise<{ token: string; familyId: string } | null> {
+  const remainingSeconds = Math.floor(
+    (familyCreatedAt + ABSOLUTE_SESSION_TTL_SECONDS * 1000 - Date.now()) / 1000,
+  );
+  if (remainingSeconds <= 0) {
+    return null; // absolute session lifetime reached
+  }
+
   const token = signRefreshToken(payload, familyId);
+  const ttl = Math.min(REFRESH_TOKEN_TTL_SECONDS, remainingSeconds);
+  const rotatedAt = Date.now();
 
   const result = (await redis.eval(
     ROTATE_SCRIPT,
     1,
-    refreshKey(credentialId, familyId),
+    identityKeys.refreshToken(credentialId, familyId),
     expectedTokenHash,
-    buildStoredValue(token),
-    String(REFRESH_TOKEN_TTL_SECONDS),
+    buildStoredValue(token, familyCreatedAt, {
+      tokenHash: expectedTokenHash,
+      rotatedAt,
+    }),
+    String(ttl),
   )) as number;
 
   if (result !== 1) {
@@ -125,11 +190,11 @@ export async function revokeTokenFamily(
   credentialId: string,
   familyId: string,
 ): Promise<void> {
-  await redis.del(refreshKey(credentialId, familyId));
+  await redis.del(identityKeys.refreshToken(credentialId, familyId));
 }
 
 export async function revokeAllRefreshTokens(credentialId: string): Promise<void> {
-  const pattern = `auth:refresh:${credentialId}:*`;
+  const pattern = identityKeys.refreshTokenFamilyPattern(credentialId);
   let cursor = "0";
   do {
     const [next, keys] = await redis.scan(
@@ -156,7 +221,7 @@ export async function revokeRefreshToken(token: string): Promise<void> {
       return; // undecodable token — nothing stored under a reconstructable key
     }
 
-    await redis.del(refreshKey(decoded.id, decoded.familyId));
+    await redis.del(identityKeys.refreshToken(decoded.id, decoded.familyId));
   } catch (err) {
     logger.warn(
       `[RefreshTokenRepo] Failed to decode refresh token during revocation`,

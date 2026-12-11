@@ -4,6 +4,7 @@ import { v5 as uuidv5 } from "uuid";
 import config from "../../config/index.js";
 import {
   BadRequestError,
+  ConflictError,
   InternalServerError,
   UnauthorizedError,
 } from "@nexus/errors";
@@ -17,10 +18,20 @@ import generateOtp from "../../utils/otp/generateOtp.js";
 import verifyOtp from "../../utils/otp/verifyOtp.js";
 import checkOtpRestrictions from "../../utils/otp/checkOtpRestrictions.js";
 import trackOtpRequests from "../../utils/otp/trackOtpRequests.js";
-import { OtpPurpose } from "../../constant/otp.js";
+import { OtpPurpose, OTP_TTL_SECONDS } from "../../constant/otp.js";
+import {
+  OWNER_RESTORE_WINDOW_MS,
+  RESTORE_OTP_TTL_SECONDS,
+} from "../../constant/accountRestore.js";
+import { PASSWORD_RESET_TOKEN_TTL_SECONDS } from "../../constant/session.js";
+import { REFRESH_REUSE_GRACE_MS } from "../../constant/session.js";
+import { otpKeys } from "../../utils/otp/otpKeys.js";
+import { hashSha256Hex, hmacSha256Hex, safeEqualHex } from "../../utils/crypto.js";
+import { identityKeys } from "../../utils/identityKeys.js";
 import { UserRoles } from "../../generated/prisma/enums.js";
 import type { User as Credential } from "../../generated/prisma/client.js";
 import { emitDomainEvent } from "@nexus/kafka";
+import { normalizeEmail } from "../../utils/email.js";
 import { triggerOutbox } from "../../events/outboxPoller.js";
 import { AuthDomainEventTypes } from "@nexus/event-contracts";
 import { buildJwtPayload } from "../../utils/token/buildJwtPayload.js";
@@ -28,7 +39,7 @@ import { issueAccessToken } from "../../utils/token/issueToken.js";
 import { generateToken } from "../../utils/token/generateToken.js";
 import verifyToken from "../../utils/token/verifyToken.js";
 import {
-  findActiveTokenHash,
+  findRefreshTokenState,
   hashRefreshToken,
   issueRefreshToken,
   revokeRefreshToken,
@@ -39,6 +50,7 @@ import {
 import { writeAuditLog } from "../../repositories/auditLog.js";
 import * as UserRepository from "../../repositories/user.js";
 import { provisionAccount } from "../users/provisionAccount.js";
+import { isAdminRole } from "../users/userRoles.js";
 import { UserService } from "../users/user.service.js";
 import { SellerService } from "../seller/seller.service.js";
 import { AdminService } from "../admin/admin.service.js";
@@ -74,8 +86,6 @@ import type {
 
 const DNS_NAMESPACE = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
 const REGISTRATION_TTL_SECONDS = 35 * 60;
-const OTP_TTL_SECONDS = 5 * 60;
-const RESET_TOKEN_TTL_MS = 15 * 60 * 1000;
 
 /** Surface → reset page. A data map, not a chain of `if (clientType === …)`. */
 const RESET_PAGE_BY_SURFACE: Record<TClientSurface, string> = {
@@ -83,18 +93,6 @@ const RESET_PAGE_BY_SURFACE: Record<TClientSurface, string> = {
   "seller-web": `${config.seller_client_url}/reset-password`,
   "admin-web": `${config.admin_client_url}/reset-password`,
 };
-
-function isAdminRole(role: UserRoles): boolean {
-  return role === UserRoles.ADMIN || role === UserRoles.SUPER_ADMIN;
-}
-
-function registrationKey(role: TRegisterableRole, email: string): string {
-  return `identity:reg:${role}:${email}`;
-}
-
-function registrationOtpKey(email: string): string {
-  return `identity:otp:${OtpPurpose.EMAIL_VERIFICATION}:${email}`;
-}
 
 // ─── Client surface guard (tamper detection) ───
 
@@ -140,14 +138,20 @@ export async function verifyCredentials(
   password: string,
 ): Promise<Credential> {
   const user = await prisma.user.findUnique({
-    where: { email },
+    where: { email: normalizeEmail(email) },
     omit: { passwordHash: false },
   });
 
   if (!user) {
+    // Spend the same bcrypt time as a real comparison and return the same
+    // error, so an attacker cannot enumerate accounts by response or timing.
     await isPasswordMatched(password, "$2b$12$abcdefghijklmnopqrstuv");
     throw new UnauthorizedError("Invalid email or password");
   }
+
+  // Lockout is an account state, not a password check: reject before spending
+  // bcrypt cycles. The message matches the unknown-email path on purpose.
+  checkLockout(user);
 
   const isPasswordValid = await isPasswordMatched(password, user.passwordHash);
 
@@ -196,9 +200,9 @@ async function completeLogin(
   const user = await UserRepository.findUserByIdIncludingDeleted(credential.id);
 
   if (user?.deletedAt) {
-    const graceMs = 30 * 24 * 60 * 60 * 1000;
     const deletedAt = new Date(user.deletedAt);
-    const withinGrace = Date.now() - deletedAt.getTime() < graceMs;
+    const withinGrace =
+      Date.now() - deletedAt.getTime() < OWNER_RESTORE_WINDOW_MS;
     if (withinGrace) {
       throw new UnauthorizedError("ACCOUNT_DELETED");
     }
@@ -260,11 +264,15 @@ async function startRegistration(
   };
 
   await redis.setex(
-    registrationKey(role, email),
+    identityKeys.registration(role, email),
     REGISTRATION_TTL_SECONDS,
     JSON.stringify(registration),
   );
-  await redis.setex(registrationOtpKey(email), OTP_TTL_SECONDS, otp);
+  await redis.setex(
+    otpKeys.otp(email, OtpPurpose.EMAIL_VERIFICATION),
+    OTP_TTL_SECONDS,
+    hmacSha256Hex(otp, config.internal_service_secret!),
+  );
 
   await emitOtpEmail(email, firstName, otp);
 }
@@ -273,7 +281,7 @@ async function resendRegistrationOtp(
   email: string,
   role: TRegisterableRole,
 ): Promise<void> {
-  const cached = await redis.get(registrationKey(role, email));
+  const cached = await redis.get(identityKeys.registration(role, email));
   if (!cached) {
     throw new BadRequestError("Registration expired or not found");
   }
@@ -284,7 +292,11 @@ async function resendRegistrationOtp(
   await trackOtpRequests(email, OtpPurpose.EMAIL_VERIFICATION);
 
   const otp = generateOtp();
-  await redis.setex(registrationOtpKey(email), OTP_TTL_SECONDS, otp);
+  await redis.setex(
+    otpKeys.otp(email, OtpPurpose.EMAIL_VERIFICATION),
+    OTP_TTL_SECONDS,
+    hmacSha256Hex(otp, config.internal_service_secret!),
+  );
 
   await emitOtpEmail(email, registration.firstName, otp);
 }
@@ -300,7 +312,7 @@ async function completeRegistration(
 ): Promise<IAuthResult> {
   const { requestId, role, email, otp } = input;
 
-  const cached = await redis.get(registrationKey(role, email));
+  const cached = await redis.get(identityKeys.registration(role, email));
   if (!cached) {
     throw new BadRequestError("Registration expired or not found");
   }
@@ -362,7 +374,7 @@ async function completeRegistration(
   }
 
   await redis
-    .del(registrationKey(role, email))
+    .del(identityKeys.registration(role, email))
     .catch((err: unknown) =>
       logger.error(
         `[redis] Failed to delete registration cache for ${email}`,
@@ -393,15 +405,47 @@ const refreshToken = async (token: string): Promise<ITokenRefreshResult> => {
     throw new UnauthorizedError("Invalid refresh token");
   }
 
-  // 2. Fetch the stored hash — null means expired (past TTL) or already revoked
-  const storedTokenHash = await findActiveTokenHash(credentialId, familyId);
-  if (!storedTokenHash) {
+  // The account can change between issue and refresh: it may be soft-deleted
+  // or lose the role this session was minted for. Re-read the current record
+  // and refuse to extend a session that is no longer valid. New tokens are
+  // rebuilt from the current roles so a removed role cannot survive a refresh.
+  const user = await UserRepository.findUserByIdIncludingDeleted(credentialId);
+
+  if (!user || user.deletedAt) {
+    await revokeAllRefreshTokens(credentialId);
     throw new UnauthorizedError("Invalid refresh token");
   }
 
-  // 3. Hash-compare the presented token against the stored hash:
-  //    mismatch = reuse of an already-rotated token → revoke the whole family
-  if (hashRefreshToken(token) !== storedTokenHash) {
+  if (!user.role.includes(activeRole)) {
+    await revokeTokenFamily(credentialId, familyId);
+    throw new UnauthorizedError("Invalid refresh token");
+  }
+
+  // 2. Fetch the stored family record — null means expired (past TTL) or
+  //    already revoked
+  const stored = await findRefreshTokenState(credentialId, familyId);
+  if (!stored) {
+    throw new UnauthorizedError("Invalid refresh token");
+  }
+
+  const presentedHash = hashRefreshToken(token);
+
+  // 3. Hash-compare the presented token against the current one. A mismatch is
+  //    normally reuse of an already-rotated token — but a client may have raced
+  //    two refreshes, so the immediately previous token is accepted for a short
+  //    grace window and answered with a retryable 409 (no revocation, and no
+  //    new tokens are issued).
+  if (presentedHash !== stored.tokenHash) {
+    if (
+      stored.previousTokenHash === presentedHash &&
+      typeof stored.previousRotatedAt === "number" &&
+      Date.now() - stored.previousRotatedAt <= REFRESH_REUSE_GRACE_MS
+    ) {
+      throw new ConflictError(
+        "This session was just refreshed. Retry with the latest refresh token.",
+      );
+    }
+
     await revokeTokenFamily(credentialId, familyId);
     logger.warn(
       `[RTR] Token reuse detected — revoked family ${familyId} for credential ${credentialId}`,
@@ -410,23 +454,43 @@ const refreshToken = async (token: string): Promise<ITokenRefreshResult> => {
   }
 
   // 4. Rotate atomically (Lua compare-hash-then-overwrite) so two concurrent
-  //    refresh attempts on the same family cannot race — the loser is reuse
+  //    refresh attempts on the same family cannot race. The TTL is capped by
+  //    the family's absolute lifetime, so rotation never extends a session.
   const jwtPayload = buildJwtPayload({
     id: credentialId,
-    email: decodedToken.email,
-    role: decodedToken.role,
+    email: user.email,
+    role: user.role,
     activeRole,
   });
 
   const rotated = await rotateRefreshToken(
     credentialId,
     familyId,
-    storedTokenHash,
+    stored.tokenHash,
     jwtPayload,
+    stored.familyCreatedAt,
   );
 
   if (!rotated) {
-    await revokeTokenFamily(credentialId, familyId);
+    // Another request may have rotated the family between our read and the
+    // atomic write. Re-read: if the token we presented is now the previous one
+    // inside the grace window, this is the retryable race — answer 409 without
+    // revoking. Anything else is genuine reuse or an expired session.
+    const after = await findRefreshTokenState(credentialId, familyId);
+    if (
+      after &&
+      after.previousTokenHash === presentedHash &&
+      typeof after.previousRotatedAt === "number" &&
+      Date.now() - after.previousRotatedAt <= REFRESH_REUSE_GRACE_MS
+    ) {
+      throw new ConflictError(
+        "This session was just refreshed. Retry with the latest refresh token.",
+      );
+    }
+
+    if (after) {
+      await revokeTokenFamily(credentialId, familyId);
+    }
     logger.warn(
       `[RTR] Token reuse detected — revoked family ${familyId} for credential ${credentialId}`,
     );
@@ -474,17 +538,14 @@ const requestPasswordReset = async (
   }
 
   const token = crypto.randomBytes(32).toString("hex");
-  const tokenHash = crypto
-    .createHash("sha256")
-    .update(token)
-    .digest("hex");
+  const tokenHash = hashSha256Hex(token);
 
-  const tokenKey = `identity:pwreset:${tokenHash}`;
-  const userKey = `identity:pwreset:user:${user.id}`;
+  const tokenKey = identityKeys.passwordResetToken(tokenHash);
+  const userKey = identityKeys.passwordResetUser(user.id);
 
   // Replacing any previous hash invalidates older reset links.
-  await redis.set(userKey, tokenHash, "EX", 30 * 60);
-  await redis.set(tokenKey, user.id, "EX", 30 * 60);
+  await redis.set(userKey, tokenHash, "EX", PASSWORD_RESET_TOKEN_TTL_SECONDS);
+  await redis.set(tokenKey, user.id, "EX", PASSWORD_RESET_TOKEN_TTL_SECONDS);
 
   const resetUiLink = `${resolveResetPage(clientType)}?resetToken=${token}`;
 
@@ -504,19 +565,16 @@ const verifyPasswordReset = async (payload: {
 }): Promise<void> => {
   const { resetToken, newPassword } = payload;
 
-  const tokenHash = crypto
-    .createHash("sha256")
-    .update(resetToken)
-    .digest("hex");
+  const tokenHash = hashSha256Hex(resetToken);
 
-  const tokenKey = `identity:pwreset:${tokenHash}`;
+  const tokenKey = identityKeys.passwordResetToken(tokenHash);
 
   const userId = await redis.getdel(tokenKey);
   if (!userId) {
     throw new BadRequestError("Invalid or expired reset token");
   }
 
-  const userKey = `identity:pwreset:user:${userId}`;
+  const userKey = identityKeys.passwordResetUser(userId);
   const storedHash = await redis.get(userKey);
   if (storedHash !== tokenHash) {
     throw new BadRequestError("Invalid or expired reset token");
@@ -549,20 +607,16 @@ const requestAccountRestore = async (email: string): Promise<void> => {
   const u = await UserRepository.findUserByEmailIncludingDeleted(email);
   if (!u?.deletedAt) return;
 
-  const graceMs = 30 * 24 * 60 * 60 * 1000;
   const deletedAt = new Date(u.deletedAt);
-  if (Date.now() - deletedAt.getTime() > graceMs) {
+  if (Date.now() - deletedAt.getTime() > OWNER_RESTORE_WINDOW_MS) {
     return;
   }
 
   const otp = generateOtp();
-  const hashed = crypto
-    .createHmac("sha256", config.internal_service_secret!)
-    .update(otp)
-    .digest("hex");
+  const hashed = hmacSha256Hex(otp, config.internal_service_secret!);
 
-  const key = `identity:restore:${u.id}`;
-  await redis.set(key, hashed, "EX", 600);
+  const key = identityKeys.accountRestore(u.id);
+  await redis.set(key, hashed, "EX", RESTORE_OTP_TTL_SECONDS);
 
   await prisma.$transaction(async (tx) => {
     await emitDomainEvent(tx, {
@@ -586,20 +640,15 @@ const verifyAccountRestore = async (
     throw new BadRequestError("Invalid or expired restore request");
   }
 
-  const key = `identity:restore:${user.id}`;
+  const key = identityKeys.accountRestore(user.id);
   const stored = await redis.get(key);
   if (!stored) {
     throw new BadRequestError("Invalid or expired restore request");
   }
 
-  const hashed = crypto
-    .createHmac("sha256", config.internal_service_secret!)
-    .update(otp)
-    .digest("hex");
+  const hashed = hmacSha256Hex(otp, config.internal_service_secret!);
 
-  const a = Buffer.from(hashed, "hex");
-  const b = Buffer.from(stored, "hex");
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  if (!safeEqualHex(hashed, stored)) {
     throw new BadRequestError("Invalid OTP");
   }
 

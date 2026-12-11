@@ -1,20 +1,18 @@
 import jwt from "jsonwebtoken";
-import type { UserRoles } from "../../generated/prisma/enums.js";
-
-export interface ITokenPayload {
-  id: string;
-  role: UserRoles[];
-  email: string;
-  activeRole?: UserRoles;
-  familyId?: string;
-  tokenType?: "access" | "refresh" | "password_reset";
-}
+import config from "../../config/index.js";
+import type { ITokenPayload } from "./tokenTypes.js";
 
 export const generateToken = (
   jwtPayload: ITokenPayload,
   secret: string,
   expiresIn: string,
 ): string => {
-  const token = jwt.sign(jwtPayload, secret, { expiresIn } as jwt.SignOptions);
+  const options = {
+    expiresIn,
+    ...(config.jwt.issuer ? { issuer: config.jwt.issuer } : {}),
+    ...(config.jwt.audience ? { audience: config.jwt.audience } : {}),
+  } as jwt.SignOptions;
+
+  const token = jwt.sign(jwtPayload, secret, options);
   return token;
 };

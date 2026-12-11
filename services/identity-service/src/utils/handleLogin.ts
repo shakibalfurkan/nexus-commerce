@@ -9,17 +9,15 @@ export function checkLockout(credential: {
   lockedUntil: Date | null;
 }): void {
   if (credential.lockedUntil && credential.lockedUntil > new Date()) {
-    const remainingMs = credential.lockedUntil.getTime() - Date.now();
-    const remainingMin = Math.ceil(remainingMs / 60000);
-    throw new UnauthorizedError(
-      `Account temporarily locked. Try again in ${remainingMin} minute(s).`,
-    );
+    // Deliberately identical to the invalid-credentials response: revealing
+    // "this account is locked" would confirm that the email exists.
+    throw new UnauthorizedError("Invalid email or password");
   }
 }
 
 export async function handleFailedLogin(credentialId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    const updated = await tx.credential.update({
+    const updated = await tx.user.update({
       where: { id: credentialId },
       data: {
         failedLoginAttempts: { increment: 1 },
@@ -27,7 +25,7 @@ export async function handleFailedLogin(credentialId: string): Promise<void> {
     });
 
     if (updated.failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
-      await tx.credential.update({
+      await tx.user.update({
         where: { id: credentialId },
         data: {
           lockedUntil: new Date(Date.now() + LOCK_DURATION_MS),
@@ -38,7 +36,7 @@ export async function handleFailedLogin(credentialId: string): Promise<void> {
 }
 
 export async function resetLoginAttempts(credentialId: string): Promise<void> {
-  await prisma.credential.update({
+  await prisma.user.update({
     where: { id: credentialId },
     data: {
       failedLoginAttempts: 0,

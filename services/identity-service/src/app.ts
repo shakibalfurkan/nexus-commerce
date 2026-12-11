@@ -17,6 +17,7 @@ import { formatUptime } from "@nexus/shared-utils";
 import globalRouter from "./routes/index.js";
 import { requestIdMiddleware } from "./middlewares/requestId.js";
 import { sanitizationMiddleware } from "./middlewares/sanitize.js";
+import { requireTrustedOrigin } from "./middlewares/requireTrustedOrigin.js";
 
 export function createApp(): Application {
   const morganStream = createMorganStream(logger);
@@ -57,6 +58,7 @@ export function createApp(): Application {
   app.use(sanitizationMiddleware);
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
   app.use(cookieParser());
+  app.use(requireTrustedOrigin);
 
   if (config.node_env === "production") {
     app.use(morgan("combined", { stream: morganStream }));

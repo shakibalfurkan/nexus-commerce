@@ -1,22 +1,56 @@
 import type { Response } from "express";
 import sendResponse from "./sendResponse.js";
 import { setCookie } from "./cookieHandler.js";
+import {
+  ACCESS_TOKEN_MAX_AGE_MS,
+  REFRESH_TOKEN_MAX_AGE_MS,
+} from "../constant/session.js";
 import type { IAuthResult } from "../modules/auth/auth.interface.js";
 
-const ACCESS_TOKEN_MAX_AGE_MS = 60 * 60 * 1000;
-const REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+export interface SessionTokens {
+  accessToken?: string | undefined;
+  refreshToken?: string | undefined;
+}
 
 /**
- * Single place that decides how a session is handed to the caller:
+ * Single place that decides how tokens reach the caller:
  *
  *  - the customer storefront is server-rendered and keeps tokens in its own
  *    origin, so it receives them in the body;
  *  - the seller/admin dashboards are SPAs and receive httpOnly cookies
  *    (tokens never touch JS).
  *
- * Every role controller goes through this so the cookie/body contract cannot
- * drift between surfaces.
+ * Returns the tokens that should be placed in the response body (empty for
+ * cookie-based surfaces).
  */
+export function deliverSessionTokens(
+  res: Response,
+  tokens: SessionTokens,
+  clientType: string | undefined,
+): SessionTokens {
+  // Every caller of this helper is returning tokens (in the body or as
+  // cookies); never let an intermediary or browser cache the response.
+  res.setHeader("Cache-Control", "no-store");
+
+  if (clientType === "customer-web") {
+    return tokens;
+  }
+
+  if (tokens.accessToken) {
+    setCookie(res, "accessToken", tokens.accessToken, ACCESS_TOKEN_MAX_AGE_MS);
+  }
+  if (tokens.refreshToken) {
+    setCookie(
+      res,
+      "refreshToken",
+      tokens.refreshToken,
+      REFRESH_TOKEN_MAX_AGE_MS,
+    );
+  }
+
+  return {};
+}
+
 export function sendSessionResponse(
   res: Response,
   options: {
@@ -28,16 +62,11 @@ export function sendSessionResponse(
 ): void {
   const { result, clientType, statusCode, message } = options;
   const { accessToken, refreshToken, ...credentialData } = result;
-  const tokensInBody = clientType === "customer-web";
-
-  if (!tokensInBody) {
-    if (accessToken) {
-      setCookie(res, "accessToken", accessToken, ACCESS_TOKEN_MAX_AGE_MS);
-    }
-    if (refreshToken) {
-      setCookie(res, "refreshToken", refreshToken, REFRESH_TOKEN_MAX_AGE_MS);
-    }
-  }
+  const delivered = deliverSessionTokens(
+    res,
+    { accessToken, refreshToken },
+    clientType,
+  );
 
   sendResponse(res, {
     statusCode,
@@ -45,8 +74,10 @@ export function sendSessionResponse(
     message,
     data: {
       ...credentialData,
-      ...(tokensInBody && accessToken ? { accessToken } : {}),
-      ...(tokensInBody && refreshToken ? { refreshToken } : {}),
+      ...(delivered.accessToken ? { accessToken: delivered.accessToken } : {}),
+      ...(delivered.refreshToken
+        ? { refreshToken: delivered.refreshToken }
+        : {}),
     },
   });
 }

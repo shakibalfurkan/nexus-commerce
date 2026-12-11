@@ -34,7 +34,7 @@ router.post(
     windowSeconds: 300,
     route: "register-customer-verify",
   }),
-  validateRequest(CustomerValidation.verifyRegistrationSchema),
+  validateRequest(AuthValidation.verifyRegistrationSchema),
   CustomerController.verifyCustomerRegistration,
 );
 
@@ -45,7 +45,7 @@ router.post(
     windowSeconds: 300,
     route: "register-customer-resend-otp",
   }),
-  validateRequest(CustomerValidation.resendOtpSchema),
+  validateRequest(AuthValidation.resendOtpSchema),
   CustomerController.resendCustomerOtp,
 );
 
@@ -55,6 +55,7 @@ router.post(
     maxRequests: 5,
     windowSeconds: 60,
     route: "login-customer-app",
+    perEmail: true,
   }),
   validateRequest(AuthValidation.loginValidationSchema),
   CustomerController.loginCustomerApp,

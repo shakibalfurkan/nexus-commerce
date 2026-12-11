@@ -1,7 +1,8 @@
 import type { Request, Response } from "express";
 import catchAsync from "../../utils/catchAsync.js";
 import sendResponse from "../../utils/sendResponse.js";
-import { clearCookie, setCookie } from "../../utils/cookieHandler.js";
+import { clearCookie } from "../../utils/cookieHandler.js";
+import { deliverSessionTokens } from "../../utils/sendSessionResponse.js";
 import { AuthService } from "./auth.service.js";
 import { readRequestContext } from "../../utils/requestContext.js";
 
@@ -10,25 +11,16 @@ import { readRequestContext } from "../../utils/requestContext.js";
  * carries its own active role, so no role gate applies here).
  */
 
-const ACCESS_TOKEN_MAX_AGE_MS = 60 * 60 * 1000;
-const REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-
 const refreshToken = catchAsync(async (req: Request, res: Response) => {
   const token = req.cookies?.refreshToken || req.body.refreshToken;
   const { clientType } = readRequestContext(req);
 
   const result = await AuthService.refreshToken(token);
-  const tokensInBody = clientType === "customer-web";
-
-  if (!tokensInBody) {
-    setCookie(res, "accessToken", result.accessToken, ACCESS_TOKEN_MAX_AGE_MS);
-    setCookie(
-      res,
-      "refreshToken",
-      result.refreshToken,
-      REFRESH_TOKEN_MAX_AGE_MS,
-    );
-  }
+  const delivered = deliverSessionTokens(
+    res,
+    { accessToken: result.accessToken, refreshToken: result.refreshToken },
+    clientType,
+  );
 
   sendResponse(res, {
     statusCode: 200,
@@ -36,10 +28,7 @@ const refreshToken = catchAsync(async (req: Request, res: Response) => {
     message: "Token refreshed successfully",
     data: {
       role: result.role,
-      ...(tokensInBody && {
-        accessToken: result.accessToken,
-        refreshToken: result.refreshToken,
-      }),
+      ...delivered,
     },
   });
 });

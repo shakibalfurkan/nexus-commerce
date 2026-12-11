@@ -24,6 +24,7 @@ router.post(
     maxRequests: 3,
     windowSeconds: 300,
     route: "login-admin",
+    perEmail: true,
   }),
   validateRequest(AuthValidation.loginValidationSchema),
   AdminController.loginAdmin,

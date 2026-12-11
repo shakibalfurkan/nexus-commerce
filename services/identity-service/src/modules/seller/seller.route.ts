@@ -29,7 +29,7 @@ router.post(
     windowSeconds: 300,
     route: "register-seller-verify",
   }),
-  validateRequest(SellerValidation.verifyRegistrationSchema),
+  validateRequest(AuthValidation.verifyRegistrationSchema),
   SellerController.verifySellerRegistration,
 );
 
@@ -40,7 +40,7 @@ router.post(
     windowSeconds: 300,
     route: "register-seller-resend-otp",
   }),
-  validateRequest(SellerValidation.resendOtpSchema),
+  validateRequest(AuthValidation.resendOtpSchema),
   SellerController.resendSellerOtp,
 );
 
@@ -50,6 +50,7 @@ router.post(
     maxRequests: 5,
     windowSeconds: 60,
     route: "login-seller-app",
+    perEmail: true,
   }),
   validateRequest(AuthValidation.loginValidationSchema),
   SellerController.loginSellerApp,
