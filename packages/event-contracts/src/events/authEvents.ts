@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * auth-service produced domain events.
+ * identity-service produced auth domain events.
  */
 
 export const AuthDomainEventTypes = {
