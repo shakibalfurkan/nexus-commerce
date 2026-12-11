@@ -5,7 +5,7 @@ import { EmailLayout, emailStyles } from "./emailLayout.js";
  * AdminInviteEmail — single-use admin invite link.
  *
  * Rendered for the `admin.invite.created` domain event. The token in the link is
- * single-use and expires 24 hours after the invite was created; user-service
+ * single-use and expires 24 hours after the invite was created; identity-service
  * validates it before the setup form renders.
  */
 

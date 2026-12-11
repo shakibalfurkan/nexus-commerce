@@ -28,7 +28,7 @@ export async function routeToDlq(input: RouteToDlqInput): Promise<void> {
 
   // 2. Publish to the shared DLQ topic via @nexus/kafka's helper so the
   // message matches DeadLetterEventSchema and is consumable by the central
-  // admin table in user-service. Best-effort: the NotificationLog row (status
+  // admin table in identity-service. Best-effort: the NotificationLog row (status
   // DLQ + lastError) remains the per-service source of truth.
   if (eventBus) {
     const bus = eventBus;

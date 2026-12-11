@@ -1,12 +1,14 @@
 import { z } from "zod";
 import {
   AccountRestoreRequestedEventSchema,
+  AdminInviteCreatedEventSchema,
   AuthDomainEventTypes,
   EmailVerificationOtpEventSchema,
   PasswordResetRequestedEventSchema,
   UserDomainEventTypes,
   UserRegisteredEventSchema,
   type AccountRestoreRequestedEvent,
+  type AdminInviteCreatedEvent,
   type EmailVerificationOtpEvent,
   type PasswordResetRequestedEvent,
   type UserRegisteredEvent,
@@ -14,7 +16,7 @@ import {
 /**
  * Wire-accurate Kafka event schemas for the `domain-events` topic.
  *
- * Verified against the actual producers (auth-service / user-service outbox
+ * Verified against the actual producers (identity-service outbox
  * writers). The wire envelope is NOT the `packages/event-contracts` shape:
  *   {
  *     eventType:   "email.verification.otp.sent",
@@ -27,28 +29,11 @@ import {
  * (header binding in `src/types/kafka-message.types.ts`).
  */
 
-// ─── Domain Event Names ───
-
-export const DomainEventNames = [
-  AuthDomainEventTypes.ACCOUNT_RESTORE_REQUESTED,
-  AuthDomainEventTypes.EMAIL_VERIFICATION_OTP_SENT,
-  AuthDomainEventTypes.PASSWORD_RESET_REQUESTED,
-  AuthDomainEventTypes.ADMIN_INVITE_CREATED,
-  UserDomainEventTypes.USER_REGISTERED,
-] as const;
-
-/**
- * Keep in sync with the discriminated union below. The registry map acts as
- * the single behavioural mapping (template / downstream type); this enum is
- * only the accepted wire-name set.
- */
-export const DomainEventNameSchema = z.enum(DomainEventNames);
-export type TDomainEventName = z.infer<typeof DomainEventNameSchema>;
-
 // ─── Discriminated Union (Kafka boundary validation) ───
 
 export const DomainEventSchema = z.discriminatedUnion("eventType", [
   AccountRestoreRequestedEventSchema,
+  AdminInviteCreatedEventSchema,
   EmailVerificationOtpEventSchema,
   PasswordResetRequestedEventSchema,
   UserRegisteredEventSchema,
@@ -92,6 +77,11 @@ export const domainEventRegistry = {
     templateKey: "account-restore",
     extractRecipient: (event: AccountRestoreRequestedEvent) => event.payload.email,
     getSubject: () => "Restore your Nexus account",
+  },
+  [AuthDomainEventTypes.ADMIN_INVITE_CREATED]: {
+    templateKey: "admin-invite",
+    extractRecipient: (event: AdminInviteCreatedEvent) => event.payload.email,
+    getSubject: () => "You have been invited to join Nexus as an administrator",
   },
   [UserDomainEventTypes.USER_REGISTERED]: {
     templateKey: "welcome",

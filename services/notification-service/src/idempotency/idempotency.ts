@@ -1,6 +1,7 @@
 import { prisma } from "../lib/prisma.js";
 import { Prisma } from "../generated/prisma/client.js";
 import logger from "../utils/logger.js";
+import { isPrismaUniqueViolation } from "@nexus/shared-utils";
 
 /**
  * Idempotency Layer — Guards against Kafka's at-least-once delivery by
@@ -92,7 +93,7 @@ export async function claimNotification(
 
     return { status: "claimed", logId: log.id };
   } catch (error) {
-    if (isUniqueConstraintViolation(error)) {
+    if (isPrismaUniqueViolation(error)) {
       // Kafka redelivery hit the unique key. Look up the existing row's
       // status to distinguish a terminal duplicate from an in-flight
       // notification (crash between claim and completion):
@@ -122,24 +123,4 @@ export async function claimNotification(
     }
     throw error;
   }
-}
-
-// ─── Helpers ───
-
-/**
- * Detect a Prisma unique-constraint violation (P2002) without relying solely
- * on `instanceof` — the generated client's error class shape can vary across
- * Prisma versions, so we also duck-type the `code` property as a fallback.
- */
-function isUniqueConstraintViolation(error: unknown): boolean {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    return error.code === "P2002";
-  }
-  // Fallback: duck-type the error for non-Prisma runtime edge cases.
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code: unknown }).code === "P2002"
-  );
 }

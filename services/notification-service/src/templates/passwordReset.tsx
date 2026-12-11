@@ -6,7 +6,7 @@ import { EmailLayout, emailStyles } from "./emailLayout.js";
  *
  * Rendered for the `password.reset.requested` domain event. The link points to
  * the customer storefront reset page; the token itself is single-use and
- * short-lived (issued by auth-service).
+ * short-lived (issued by identity-service).
  */
 
 export interface PasswordResetEmailProps {
