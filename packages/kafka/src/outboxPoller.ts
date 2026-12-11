@@ -10,6 +10,12 @@ import {
 import { calculateBackoff } from "./backoff.js";
 import { publishDeadLetterEvent } from "./deadLetter.js";
 
+interface BatchResult {
+  claimed: number;
+  completed: number;
+  failed: number;
+}
+
 /**
  * Generic outbox poller — one implementation for every service.
  *
@@ -28,26 +34,37 @@ import { publishDeadLetterEvent } from "./deadLetter.js";
  *   4. Success → COMPLETED. Failure → retry with backoff, or DEAD + DLQ once
  *      `maxRetries` is exhausted.
  *
- * A single interval trigger drives it: `start()` begins a fixed-cadence poll
- * (default 5s) that re-scans for PENDING rows every tick. Near-real-time
- * LISTEN/NOTIFY was removed because CockroachDB (used by several services)
- * does not support it — polling is now the uniform delivery mechanism across
- * all DB providers.
+ * Delivery is EVENT-TRIGGERED (ADR 0009): services call `trigger()` after the
+ * transaction that wrote an outbox row commits, plus once at startup. There is
+ * no constant poll loop. A fallback sweep runs every `sweepIntervalMs`
+ * (default 20 minutes) to catch a missed trigger, a crash, or rows left by a
+ * previous process. This preserves Neon's scale-to-zero: the compute is woken
+ * by real work, not by a 5-second timer.
  *
- * WHY the `isBatchProcessing` lock exists: without it, two concurrent
- * intervals could start a second batch and both could claim/publish the same
- * rows (double delivery + lost updates). The gate serializes batches; anything
- * missed is re-picked by the next tick.
+ * Failure handling uses drain-level exponential backoff capped at the sweep
+ * interval. A failed publish leaves the row PENDING and stops the current
+ * drain, so the same unhealthy row is not retried in a tight loop. The next
+ * attempt is scheduled with a one-shot timer; the retry count persisted on the
+ * row still drives the DEAD/DLQ threshold.
+ *
+ * WHY the `isDraining` guard exists: `trigger()` can be called by an HTTP
+ * request while a drain is already running. Rather than start a concurrent
+ * claim (double delivery + lost updates), it sets `rerunRequested` so the
+ * active drain runs exactly once more after the current pass finishes.
  */
 export class OutboxPoller {
   private readonly deps: OutboxPollerDeps;
   private readonly options: OutboxPollerOptions;
   private readonly logger: Logger;
 
-  private timer: ReturnType<typeof setInterval> | null = null;
-  private isRunning = false;
-  private isBatchProcessing = false;
-  private pendingBatch: Promise<void> | null = null;
+  private isStarted = false;
+  private isDraining = false;
+  private rerunRequested = false;
+  private activeDrain: Promise<void> | null = null;
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private nextRetryAt = 0;
+  private consecutiveFailures = 0;
 
   constructor(deps: OutboxPollerDeps) {
     this.deps = deps;
@@ -55,45 +72,56 @@ export class OutboxPoller {
     this.logger = deps.logger;
   }
 
-  /** Begin the interval polling loop. */
+  /**
+   * Start the poller: drain rows written before startup, then arm the fallback
+   * sweep. No constant polling loop is created.
+   */
   async start(): Promise<void> {
-    if (this.isRunning) {
+    if (this.isStarted) {
       this.logger.warn("[OutboxPoller] Already running");
       return;
     }
-    this.isRunning = true;
+    this.isStarted = true;
+    this.nextRetryAt = 0;
+    this.consecutiveFailures = 0;
     this.logger.info(
-      `[OutboxPoller] Started. Poll interval ${this.options.fallbackPollIntervalMs}ms, batch ${this.options.batchSize}`,
+      `[OutboxPoller] Started. Event-triggered drain, fallback sweep ${this.options.sweepIntervalMs}ms, batch ${this.options.batchSize}`,
     );
 
-    // Drain rows written before startup so they are not delayed a full interval.
-    await this.triggerBatch();
-
-    this.timer = setInterval(() => {
-      this.triggerBatch().catch((error: unknown) => {
-        this.logger.error("[OutboxPoller] Unhandled batch error", error);
+    this.sweepTimer = setInterval(() => {
+      this.trigger().catch((error: unknown) => {
+        this.logger.error("[OutboxPoller] Sweep drain failed", error);
       });
-    }, this.options.fallbackPollIntervalMs);
-    this.timer.unref();
+    }, this.options.sweepIntervalMs);
+    this.sweepTimer.unref();
+
+    // Drain rows written before startup so they are not delayed to the sweep.
+    await this.trigger();
   }
 
   /**
-   * Stop the interval and await any in-flight batch (graceful shutdown).
-   * B10: without awaiting, SIGTERM could kill a mid-publish run and leave a row
-   * PROCESSING until `lockTimeoutMs` reaps it.
+   * Stop the sweep/retry timers and await any in-flight drain (graceful
+   * shutdown). Without awaiting, SIGTERM could kill a mid-publish run and leave
+   * a row PROCESSING until `lockTimeoutMs` reaps it.
    */
   async stop(): Promise<void> {
-    this.isRunning = false;
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
+    this.isStarted = false;
+
+    if (this.sweepTimer) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = null;
     }
-    if (this.pendingBatch) {
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+
+    if (this.activeDrain) {
       try {
-        await this.pendingBatch;
+        await this.activeDrain;
       } catch (error) {
         this.logger.warn(
-          "[OutboxPoller] In-flight batch failed during stop",
+          "[OutboxPoller] In-flight drain failed during stop",
           error,
         );
       }
@@ -101,18 +129,116 @@ export class OutboxPoller {
     this.logger.info("[OutboxPoller] Stopped");
   }
 
-  /** Run a batch once, tracking the in-flight promise for graceful stop. */
-  private triggerBatch(): Promise<void> {
-    if (this.pendingBatch) return this.pendingBatch;
-    this.pendingBatch = this.processNextBatch().finally(() => {
-      this.pendingBatch = null;
-    });
-    return this.pendingBatch;
+  /**
+   * Request a drain. Called by services after a successful commit that wrote
+   * an outbox row, and by the fallback sweep.
+   *
+   * If a drain is already running, this marks one extra pass instead of
+   * starting a second concurrent drain.
+   */
+  trigger(): Promise<void> {
+    if (!this.isStarted) return Promise.resolve();
+    if (Date.now() < this.nextRetryAt) return Promise.resolve();
+
+    if (this.isDraining) {
+      this.rerunRequested = true;
+      return this.activeDrain ?? Promise.resolve();
+    }
+
+    return this.startDrain();
   }
 
-  private async processNextBatch(): Promise<void> {
-    if (this.isBatchProcessing) return;
-    this.isBatchProcessing = true;
+  private startDrain(): Promise<void> {
+    this.isDraining = true;
+
+    const run = (async () => {
+      try {
+        do {
+          this.rerunRequested = false;
+          await this.drain();
+        } while (this.rerunRequested && this.isStarted);
+      } catch (error) {
+        this.logger.error("[OutboxPoller] Unhandled drain error", error);
+        this.registerFailure();
+      } finally {
+        this.isDraining = false;
+        this.activeDrain = null;
+      }
+    })();
+
+    this.activeDrain = run;
+    return run;
+  }
+
+  /**
+   * Drain every currently-available batch. A batch that fails stops the drain
+   * so retries are governed by backoff, not by an immediate re-claim.
+   */
+  private async drain(): Promise<void> {
+    let hadFailure = false;
+    let publishedAny = false;
+
+    while (this.isStarted && Date.now() >= this.nextRetryAt) {
+      const result = await this.processNextBatch();
+
+      if (result.claimed === 0) break;
+      if (result.completed > 0) publishedAny = true;
+      if (result.failed > 0) {
+        hadFailure = true;
+        break;
+      }
+    }
+
+    if (hadFailure) {
+      this.registerFailure();
+    } else if (publishedAny) {
+      this.registerSuccess();
+    }
+  }
+
+  private registerSuccess(): void {
+    this.consecutiveFailures = 0;
+    this.nextRetryAt = 0;
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  private registerFailure(): void {
+    this.consecutiveFailures += 1;
+
+    const cap = Math.min(
+      this.options.maxBackoffMs,
+      this.options.sweepIntervalMs,
+    );
+    const delay = calculateBackoff(
+      this.consecutiveFailures - 1,
+      this.options.baseBackoffMs,
+      cap,
+    );
+
+    this.nextRetryAt = Date.now() + delay;
+
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      // The timer firing means the backoff window is over; clear the gate
+      // explicitly so an early timer tick cannot silently skip the retry.
+      this.nextRetryAt = 0;
+      this.trigger().catch((error: unknown) => {
+        this.logger.error("[OutboxPoller] Backoff retry failed", error);
+      });
+    }, delay);
+    this.retryTimer.unref();
+
+    this.logger.warn(
+      `[OutboxPoller] Drain failed (streak ${this.consecutiveFailures}). Retrying in ${delay}ms (cap ${cap}ms)`,
+    );
+  }
+
+  private async processNextBatch(): Promise<BatchResult> {
+    const empty: BatchResult = { claimed: 0, completed: 0, failed: 0 };
 
     const now = new Date();
     const lockTimeout = new Date(now.getTime() - this.options.lockTimeoutMs);
@@ -131,7 +257,7 @@ export class OutboxPoller {
         take: this.options.batchSize,
       });
 
-      if (events.length === 0) return;
+      if (events.length === 0) return empty;
 
       // Claim the batch as PROCESSING so a concurrent poller never re-picks it.
       const eventIds = events.map((event) => event.id);
@@ -144,9 +270,19 @@ export class OutboxPoller {
         },
       });
 
+      let completed = 0;
+      let failed = 0;
+
       for (const event of events) {
-        await this.processEvent(event);
+        if (!this.isStarted) break;
+        if (await this.processEvent(event)) {
+          completed += 1;
+        } else {
+          failed += 1;
+        }
       }
+
+      return { claimed: events.length, completed, failed };
     } catch (error) {
       // Distinguishable DB/connection failure path (typed, not swallowed).
       const err =
@@ -159,12 +295,12 @@ export class OutboxPoller {
               { cause: error },
             );
       this.logger.error(err.message, error);
-    } finally {
-      this.isBatchProcessing = false;
+      return { claimed: 0, completed: 0, failed: 1 };
     }
   }
 
-  private async processEvent(event: OutboxEventRow): Promise<void> {
+  /** Publish one event. Returns true only after Kafka acknowledged it. */
+  private async processEvent(event: OutboxEventRow): Promise<boolean> {
     try {
       const topic = this.deps.resolveTopic(event.eventType);
       try {
@@ -195,8 +331,18 @@ export class OutboxPoller {
       this.logger.debug(
         `[OutboxPoller] Event ${event.id} (${event.eventType}) published to ${topic}`,
       );
+      return true;
     } catch (error) {
-      await this.handleFailure(event, error);
+      try {
+        await this.handleFailure(event, error);
+      } catch (failureError) {
+        // Never let a failed retry write abort the batch loop silently.
+        this.logger.error(
+          `[OutboxPoller] Could not record failure for event ${event.id}`,
+          failureError,
+        );
+      }
+      return false;
     }
   }
 
@@ -234,7 +380,8 @@ export class OutboxPoller {
       return;
     }
 
-    // Retry: restore to PENDING, release the lock, record backoff for output.
+    // Retry: restore to PENDING and release the lock. The drain-level backoff
+    // (see registerFailure) decides when the next attempt runs.
     const backoffMs = calculateBackoff(
       newRetryCount,
       this.options.baseBackoffMs,
@@ -251,7 +398,7 @@ export class OutboxPoller {
       },
     });
     this.logger.warn(
-      `[OutboxPoller] Event ${event.id} (${event.eventType}) failed (retry ${newRetryCount}/${this.options.maxRetries}). Next retry in ${backoffMs}ms`,
+      `[OutboxPoller] Event ${event.id} (${event.eventType}) failed (retry ${newRetryCount}/${this.options.maxRetries}). Next attempt after drain backoff (~${backoffMs}ms)`,
       error,
     );
   }

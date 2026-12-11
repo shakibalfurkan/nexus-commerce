@@ -1,7 +1,7 @@
 {
   "name": "@nexus/kafka",
   "version": "0.0.0",
-  "description": "Shared Kafka producer/consumer, outbox interval poller, and DLQ helpers for Nexus services",
+  "description": "Shared Kafka producer/consumer, event-triggered outbox drain, and DLQ helpers for Nexus services",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

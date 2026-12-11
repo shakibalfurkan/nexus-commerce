@@ -33,18 +33,20 @@ export interface OutboxEventRow {
 
 export interface OutboxPollerOptions {
   /**
-   * Interval (ms) between outbox drains. This is the ONLY delivery trigger:
-   * the poller runs on a fixed cadence and re-scans for PENDING rows every
-   * tick. Near-real-time LISTEN/NOTIFY was removed because CockroachDB (used
-   * by several services) does not support it; 5s keeps latency bounded and
-   * the mechanism uniform across all DB providers. Default 5s.
+   * Fallback sweep interval (ms). The sweep is NOT a delivery loop: it is a
+   * last-resort safety net that re-scans for PENDING rows and catches drains
+   * missed by a crash, a dropped trigger, or a process restart. Normal
+   * delivery is event-triggered — `trigger()` is called after a commit that
+   * wrote an outbox row. Default 20 minutes, chosen to preserve Neon
+   * scale-to-zero (a constant poller keeps the compute awake and burns the
+   * monthly CU-hour budget).
    */
-  fallbackPollIntervalMs: number;
+  sweepIntervalMs: number;
   /** Max events claimed per batch. */
   batchSize: number;
   /** Base delay for exponential retry backoff (ms). */
   baseBackoffMs: number;
-  /** Upper cap for retry backoff (ms). */
+  /** Upper cap for retry backoff (ms); also capped by `sweepIntervalMs`. */
   maxBackoffMs: number;
   /** Max delivery attempts before an event is marked DEAD and routed to DLQ. */
   maxRetries: number;
@@ -53,10 +55,10 @@ export interface OutboxPollerOptions {
 }
 
 export const DEFAULT_OUTBOX_POLLER_OPTIONS: OutboxPollerOptions = {
-  fallbackPollIntervalMs: 5_000,
+  sweepIntervalMs: 20 * 60 * 1_000,
   batchSize: 100,
   baseBackoffMs: 1_000,
-  maxBackoffMs: 60_000,
+  maxBackoffMs: 20 * 60 * 1_000,
   maxRetries: 5,
   lockTimeoutMs: 30_000,
 };

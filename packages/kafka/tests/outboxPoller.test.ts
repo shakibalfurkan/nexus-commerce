@@ -38,48 +38,57 @@ function makeRow(overrides: Partial<OutboxEventRow> = {}): OutboxEventRow {
   };
 }
 
+/** Minimal in-memory stand-in for the Prisma `outboxEvent` delegate. */
+function createFakeDb(rows: OutboxEventRow[]): OutboxEventDb {
+  return {
+    outboxEvent: {
+      findMany: async (args) => {
+        const cutoff = new Date(Date.now() - 1_000);
+        return rows
+          .filter(
+            (row) =>
+              row.status === "PENDING" &&
+              (row.lockedAt === null || row.lockedAt < cutoff),
+          )
+          .slice(0, args.take)
+          .map((row) => ({ ...row }));
+      },
+      updateMany: async (args: OutboxUpdateManyArgs) => {
+        for (const id of args.where.id.in) {
+          const row = rows.find((candidate) => candidate.id === id);
+          if (row) Object.assign(row, args.data);
+        }
+        return { count: args.where.id.in.length };
+      },
+      update: async (args: OutboxUpdateArgs) => {
+        const row = rows.find((candidate) => candidate.id === args.where.id)!;
+        Object.assign(row, args.data);
+        return { ...row };
+      },
+    },
+  };
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("OutboxPoller", () => {
-  it("publishes a pending event and marks it COMPLETED", async () => {
+  it("drains a pending event on startup and marks it COMPLETED", async () => {
     const rows: OutboxEventRow[] = [makeRow()];
     const published: PublishCall[] = [];
-    const updatedArgs: OutboxUpdateArgs[] = [];
-
-    const db: OutboxEventDb = {
-      outboxEvent: {
-        findMany: async () => {
-          // Return only the first PENDING row (simulate the poll).
-          const row = rows.find((r) => r.status === "PENDING" && !r.lockedAt);
-          return row ? [{ ...row }] : [];
-        },
-        updateMany: async (args: OutboxUpdateManyArgs) => {
-          for (const id of args.where.id.in) {
-            const row = rows.find((r) => r.id === id);
-            if (row) Object.assign(row, args.data);
-          }
-          return { count: args.where.id.in.length };
-        },
-        update: async (args: OutboxUpdateArgs) => {
-          const row = rows.find((r) => r.id === args.where.id)!;
-          Object.assign(row, args.data);
-          updatedArgs.push(args);
-          return { ...row };
-        },
-      },
-    };
+    const db = createFakeDb(rows);
 
     const poller = new OutboxPoller({
       prisma: db,
-      serviceName: "auth-service",
+      serviceName: "identity-service",
       resolveTopic: () => KafkaTopics.DOMAIN_EVENTS,
       publish: async (p) => {
         published.push(p);
       },
       logger: noopLog,
-      options: { maxRetries: 1, fallbackPollIntervalMs: 60_000 },
+      options: { maxRetries: 1, sweepIntervalMs: 60_000 },
     });
 
     await poller.start();
@@ -91,34 +100,43 @@ describe("OutboxPoller", () => {
     await poller.stop();
   });
 
-  it("marks an event DEAD and routes it to the DLQ once publish fails past maxRetries", async () => {
-    const rows: OutboxEventRow[] = [makeRow()];
+  it("drains pending rows left behind by a previous process (restart)", async () => {
+    const rows: OutboxEventRow[] = [
+      makeRow({ id: "e-old-1" }),
+      makeRow({ id: "e-old-2" }),
+    ];
     const published: PublishCall[] = [];
-
-    const db: OutboxEventDb = {
-      outboxEvent: {
-        findMany: async () => {
-          const row = rows.find((r) => r.status === "PENDING" && !r.lockedAt);
-          return row ? [{ ...row }] : [];
-        },
-        updateMany: async (args: OutboxUpdateManyArgs) => {
-          for (const id of args.where.id.in) {
-            const row = rows.find((r) => r.id === id);
-            if (row) Object.assign(row, args.data);
-          }
-          return { count: args.where.id.in.length };
-        },
-        update: async (args: OutboxUpdateArgs) => {
-          const row = rows.find((r) => r.id === args.where.id)!;
-          Object.assign(row, args.data);
-          return { ...row };
-        },
-      },
-    };
+    const db = createFakeDb(rows);
 
     const poller = new OutboxPoller({
       prisma: db,
-      serviceName: "auth-service",
+      serviceName: "identity-service",
+      resolveTopic: () => KafkaTopics.DOMAIN_EVENTS,
+      publish: async (p) => {
+        published.push(p);
+      },
+      logger: noopLog,
+      options: { sweepIntervalMs: 60_000 },
+    });
+
+    await poller.start();
+
+    expect(published.map((call) => call.key).sort()).toEqual([
+      "e-old-1",
+      "e-old-2",
+    ]);
+    expect(rows.every((row) => row.status === "COMPLETED")).toBe(true);
+    await poller.stop();
+  });
+
+  it("marks an event DEAD and routes it to the DLQ once publish fails past maxRetries", async () => {
+    const rows: OutboxEventRow[] = [makeRow()];
+    const published: PublishCall[] = [];
+    const db = createFakeDb(rows);
+
+    const poller = new OutboxPoller({
+      prisma: db,
+      serviceName: "identity-service",
       resolveTopic: () => KafkaTopics.DOMAIN_EVENTS,
       publish: async (p) => {
         published.push(p);
@@ -127,7 +145,7 @@ describe("OutboxPoller", () => {
         }
       },
       logger: noopLog,
-      options: { maxRetries: 1, fallbackPollIntervalMs: 60_000 },
+      options: { maxRetries: 1, sweepIntervalMs: 60_000 },
     });
 
     await poller.start();
@@ -142,8 +160,6 @@ describe("OutboxPoller", () => {
     expect(dlqCall!.topic).toBe(KafkaTopics.DLQ);
     const dlqValue = dlqCall!.value as Record<string, unknown>;
     expect(dlqValue.eventType).toBe(DLQEventTypes.DEAD_LETTER_EVENT);
-    // `metadata` was removed from the envelope; the DLQ payload now carries the
-    // triage context (failedAt) and the eventId-derived key.
     expect(dlqValue.payload).toHaveProperty("failedAt");
     await poller.stop();
   });
@@ -151,31 +167,11 @@ describe("OutboxPoller", () => {
   it("retries (back to PENDING) before exhausting and only then goes DEAD", async () => {
     const rows: OutboxEventRow[] = [makeRow()];
     const published: PublishCall[] = [];
-
-    const db: OutboxEventDb = {
-      outboxEvent: {
-        findMany: async () => {
-          const row = rows.find((r) => r.status === "PENDING" && !r.lockedAt);
-          return row ? [{ ...row }] : [];
-        },
-        updateMany: async (args: OutboxUpdateManyArgs) => {
-          for (const id of args.where.id.in) {
-            const row = rows.find((r) => r.id === id);
-            if (row) Object.assign(row, args.data);
-          }
-          return { count: args.where.id.in.length };
-        },
-        update: async (args: OutboxUpdateArgs) => {
-          const row = rows.find((r) => r.id === args.where.id)!;
-          Object.assign(row, args.data);
-          return { ...row };
-        },
-      },
-    };
+    const db = createFakeDb(rows);
 
     const poller = new OutboxPoller({
       prisma: db,
-      serviceName: "auth-service",
+      serviceName: "identity-service",
       resolveTopic: () => KafkaTopics.DOMAIN_EVENTS,
       publish: async (p) => {
         published.push(p);
@@ -184,22 +180,140 @@ describe("OutboxPoller", () => {
         }
       },
       logger: noopLog,
-      options: { maxRetries: 2, fallbackPollIntervalMs: 60_000 },
+      options: { maxRetries: 2, baseBackoffMs: 0, sweepIntervalMs: 60_000 },
     });
 
     await poller.start();
 
-    // First drain: publish throws → row goes back to PENDING with retryCount 1
+    // First drain: publish throws → row goes back to PENDING with retryCount 1.
     expect(rows[0]!.status).toBe("PENDING");
     expect(rows[0]!.retryCount).toBe(1);
 
-    // Second drain (simulate the next poll tick): stop, reset the row to
-    // PENDING+unlocked, restart → publish throws again → DEAD.
-    await poller.stop();
-    rows[0]!.lockedAt = null;
-    await poller.start();
+    // A zero base backoff makes the next trigger immediately eligible.
+    await poller.trigger();
+
     expect(rows[0]!.status).toBe("DEAD");
     expect(rows[0]!.retryCount).toBe(2);
+    await poller.stop();
+  });
+
+  it("recovers after Kafka comes back (down then up)", async () => {
+    const rows: OutboxEventRow[] = [makeRow()];
+    const published: PublishCall[] = [];
+    let kafkaDown = true;
+    const db = createFakeDb(rows);
+
+    const poller = new OutboxPoller({
+      prisma: db,
+      serviceName: "identity-service",
+      resolveTopic: () => KafkaTopics.DOMAIN_EVENTS,
+      publish: async (p) => {
+        if (kafkaDown) throw new Error("kafka down");
+        published.push(p);
+      },
+      logger: noopLog,
+      options: { baseBackoffMs: 0, sweepIntervalMs: 60_000 },
+    });
+
+    await poller.start();
+
+    expect(rows[0]!.status).toBe("PENDING");
+    expect(rows[0]!.retryCount).toBe(1);
+    expect(published).toHaveLength(0);
+
+    kafkaDown = false;
+    await poller.trigger();
+
+    expect(rows[0]!.status).toBe("COMPLETED");
+    expect(published).toHaveLength(1);
+    await poller.stop();
+  });
+
+  it("runs exactly one extra drain when triggered during a running drain", async () => {
+    const rows: OutboxEventRow[] = [makeRow({ id: "e-1" })];
+    const published: PublishCall[] = [];
+    const base = createFakeDb(rows);
+
+    let findCalls = 0;
+    let releaseSecondFind!: () => void;
+    const secondFindGate = new Promise<void>((resolve) => {
+      releaseSecondFind = resolve;
+    });
+    let signalSecondFindStarted!: () => void;
+    const secondFindStarted = new Promise<void>((resolve) => {
+      signalSecondFindStarted = resolve;
+    });
+
+    const db: OutboxEventDb = {
+      outboxEvent: {
+        ...base.outboxEvent,
+        findMany: async (args) => {
+          findCalls += 1;
+          if (findCalls === 2) {
+            // Snapshot BEFORE the gate: this drain sees no more rows and is
+            // about to finish when the concurrent trigger arrives.
+            const snapshot: OutboxEventRow[] = [];
+            signalSecondFindStarted();
+            await secondFindGate;
+            return snapshot;
+          }
+          return base.outboxEvent.findMany(args);
+        },
+      },
+    };
+
+    const poller = new OutboxPoller({
+      prisma: db,
+      serviceName: "identity-service",
+      resolveTopic: () => KafkaTopics.DOMAIN_EVENTS,
+      publish: async (p) => {
+        published.push(p);
+      },
+      logger: noopLog,
+      options: { sweepIntervalMs: 60_000 },
+    });
+
+    const startPromise = poller.start();
+    await secondFindStarted;
+
+    // A business commit lands while the first drain is finishing its last scan.
+    rows.push(makeRow({ id: "e-2" }));
+    const triggerPromise = poller.trigger();
+
+    releaseSecondFind();
+    await Promise.all([startPromise, triggerPromise]);
+
+    expect(published.map((call) => call.key).sort()).toEqual(["e-1", "e-2"]);
+    expect(rows.every((row) => row.status === "COMPLETED")).toBe(true);
+    await poller.stop();
+  });
+
+  it("sweeps a missed trigger after the fallback interval", async () => {
+    vi.useFakeTimers();
+    const rows: OutboxEventRow[] = [];
+    const published: PublishCall[] = [];
+    const db = createFakeDb(rows);
+
+    const poller = new OutboxPoller({
+      prisma: db,
+      serviceName: "identity-service",
+      resolveTopic: () => KafkaTopics.DOMAIN_EVENTS,
+      publish: async (p) => {
+        published.push(p);
+      },
+      logger: noopLog,
+      options: { sweepIntervalMs: 1_000 },
+    });
+
+    await poller.start();
+    expect(published).toHaveLength(0);
+
+    // Simulate a commit whose trigger was lost, then let the safety sweep run.
+    rows.push(makeRow({ id: "e-missed" }));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(published.map((call) => call.key)).toEqual(["e-missed"]);
+    expect(rows[0]!.status).toBe("COMPLETED");
     await poller.stop();
   });
 });
