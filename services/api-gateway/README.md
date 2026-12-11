@@ -27,8 +27,7 @@ Copy `.env.example` to `.env` and configure:
 
 | Variable                    | Description                   |
 | --------------------------- | ----------------------------- |
-| `AUTH_SERVICE_URL`          | Auth service internal URL     |
-| `PAYMENT_SERVICE_URL`       | Payment service internal URL  |
+| `IDENTITY_SERVICE_URL`      | Identity service internal URL |
 | `REDIS_URL`                 | Redis connection string       |
 | `ALLOWED_ORIGINS`           | CORS allowed origins          |
 | `CIRCUIT_BREAKER_THRESHOLD` | Failure threshold for breaker |
@@ -55,9 +54,10 @@ See root-level Docker Compose for multi-service orchestration.
 
 ## API Endpoints
 
-| Method | Path          | Description                |
-| ------ | ------------- | -------------------------- |
-| All    | `/auth/*`     | Proxied to auth-service    |
-| All    | `/users/*`    | Proxied to user-service    |
-| All    | `/products/*` | Proxied to product-service |
-| All    | `/orders/*`   | Proxied to order-service   |
+| Method | Path                  | Description                 |
+| ------ | --------------------- | --------------------------- |
+| All    | `/identity-service/*` | Proxied to identity-service |
+
+Catalog and order routes will be added when those services exist. The gateway
+remains the only public entrypoint; downstream services are never exposed
+directly.

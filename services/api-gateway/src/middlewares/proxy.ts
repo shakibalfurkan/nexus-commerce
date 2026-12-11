@@ -63,5 +63,5 @@ const buildProxy = (serviceUrl: string): RequestHandler =>
   });
 
 export const registerProxies = (app: Application): void => {
-  app.use("/auth-service", buildProxy(config.auth_service_url!));
+  app.use("/identity-service", buildProxy(config.identity_service_url!));
 };
