@@ -1,7 +1,7 @@
 TASK: Redesign identity-service's data model and tighten the service for
 production. Fewer tables, fewer fields, less code, same public behavior.
 Follow AGENTS.md. Prefer the simplest solution, and delete rather than wrap.
-The database is fresh (identity_db, not deployed, no data to keep), so
+The database is fresh (neondb, not deployed, no data to keep), so
 rewriting the baseline migration is allowed.
 
 CONTEXT
@@ -55,7 +55,7 @@ PHASE 1 — Design report (NO code changes). Wait for my approval after this.
    unused, delete. [report usage]
    k. PasswordReset table: delete and move to Redis (Phase 4). [move]
 3. Report the migration plan (replace the baseline, with the exact commands,
-   and a check that DATABASE_URL points at identity_db and nowhere else).
+   and a check that DATABASE_URL points at neondb and nowhere else).
 4. Report BEFORE metrics: models, fields, indexes, source line count, and
    dependency count.
    Use your advisor to critique the design before reporting.
@@ -113,7 +113,8 @@ PHASE 6 — Hardening (only what is missing)
   packages/kafka that deletes COMPLETED rows older than 7 days, running about
   hourly. Keep it minimal and show me the diff before committing, since it
   touches a shared package.
-- Confirm no secrets or PII in logs, and that the Prisma pool max is 2.
+- Confirm no secrets or PII in logs, and that the Prisma pool max is 10
+  (`DB_POOL_MAX`).
 
 PHASE 7 — Tests and finish
 

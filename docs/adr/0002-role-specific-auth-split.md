@@ -132,7 +132,7 @@ topic was classified as malformed and routed to the DLQ as a poison message.
   as customer, or attach a seller profile later — each surface issues a session
   with a single active role.
 - **Latency:** becoming a seller grants the SELLER role in `auth-service` only
-  after the outbox drains (poller interval, ADR 0001), so seller-app login
+  after the outbox drains (event-triggered drain, ADR 0009), so seller-app login
   succeeds a few seconds after `become-seller`. Accepted: the alternative
   reintroduces a cross-service write window.
 - **Two sources of role truth remain** (credential replica + user record),

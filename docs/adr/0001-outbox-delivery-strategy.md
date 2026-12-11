@@ -1,8 +1,12 @@
 # 0001 — Outbox Delivery Strategy
 
-- Status: Accepted
+- Status: Superseded by [0009](0009-event-triggered-outbox.md)
 - Date: 2026-08-19
 - Deciders: Nexus engineering
+
+> Historical record. The fixed 5-second interval poller described here was
+> replaced by the event-triggered drain in ADR 0009. Kept because the reasoning
+> that led to a single shared engine (and away from LISTEN/NOTIFY) still holds.
 
 ## Context
 

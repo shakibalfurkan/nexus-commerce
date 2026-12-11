@@ -15,9 +15,9 @@ Backend: Node/TS microservices, REST APIs —
 - `order-service`: cart, orders, inventory, payments
 
 Turborepo: `apps/`, `services/`, `packages/`, `docs/adr/`.
-Free-tier only, no card on file: Aiven Postgres (one instance, one database per
-service), Aiven Kafka (5-topic cap), MongoDB Atlas M0, Upstash Redis (shared),
-Resend, Render.
+Free-tier only, no card on file: Neon Postgres (scale-to-zero, pooled
+connections, one database per service), Aiven Kafka (5-topic cap), MongoDB
+Atlas M0, Upstash Redis (shared), Resend, Render.
 
 ## Architecture (non-negotiable)
 
@@ -41,9 +41,15 @@ Resend, Render.
 - `src/repositories/` holds entity-specific data access (direct Prisma calls
   scoped to one model). `src/utils/` holds generic, entity-agnostic helpers.
   A file that queries a Prisma model belongs in `repositories/`, never `utils/`.
-- Aiven free Postgres allows 20 connections total, shared by every service
-  database. Prisma pool `max` is 3 per service — raise it only after checking
-  total connections across all services.
+- Neon Free scales compute to zero and bills CU-hours. Never add a tight or
+  always-polling DB timer or a health check that queries the database — both
+  keep the compute awake and burn the monthly budget. The only permitted
+  recurring DB touch is the outbox fallback sweep (default 20 minutes).
+  Runtime uses the pooled `DATABASE_URL` (Neon `-pooler` host);
+  `DIRECT_DATABASE_URL` is CLI/migration-only.
+- Prisma pool `max` is `DB_POOL_MAX` (default 10) per service. Raise it only
+  after checking total connections across every service and Neon's limit
+  (~112 direct connections / 10,000 pooled clients on Free).
 - When multiple valid solutions exist, prefer the simplest one that meets the
   requirement — do not add abstraction, configuration, or indirection for
   hypothetical future needs. If a simpler pattern already used elsewhere in
@@ -106,9 +112,12 @@ admin review and manual redrive. No infinite retries.
 
 Redis keys: `<service>:<purpose>:<id>`, never generic, always TTL.
 
-Outbox delivery: interval poller, 5s, uniform across all services (one
-mechanism, no LISTEN/NOTIFY). Shared engine in `packages/kafka`, never
-duplicated per-service.
+Outbox delivery: event-triggered, uniform across all services (one mechanism,
+no LISTEN/NOTIFY, no constant poller). Services call `triggerOutbox()` after a
+committed transaction that wrote an outbox row, never inside it; startup drains
+leftover rows; a fallback sweep runs every `OUTBOX_SWEEP_INTERVAL_MS` (default
+20 minutes) to catch missed triggers. Shared engine in `packages/kafka`, never
+duplicated per-service. See ADR 0009.
 
 ## Frontend
 

@@ -17,7 +17,7 @@ Identity microservice (authentication, users, roles, admin operations, central D
 
 - **Runtime:** Node.js 24, TypeScript
 - **Framework:** Express 5
-- **Database:** PostgreSQL via Prisma ORM
+- **Database:** PostgreSQL (Neon)
 - **Cache:** Redis (Upstash)
 - **Messaging:** Kafka (domain events via the transactional outbox)
 - **Validation:** Zod
@@ -26,14 +26,17 @@ Identity microservice (authentication, users, roles, admin operations, central D
 
 Copy `.env.example` to `.env` and configure:
 
-| Variable                   | Description                      |
-| -------------------------- | -------------------------------- |
-| `DATABASE_URL`             | PostgreSQL connection string     |
-| `REDIS_DATABASE_URL`       | Redis connection string          |
-| `JWT_ACCESS_TOKEN_SECRET`  | Secret for access tokens         |
-| `JWT_REFRESH_TOKEN_SECRET` | Secret for refresh tokens        |
-| `JWT_RESET_TOKEN_SECRET`   | Secret for password reset tokens |
-| `KAFKA_BROKER`             | Kafka broker address             |
+| Variable                   | Description                          |
+| -------------------------- | ------------------------------------ |
+| `DATABASE_URL`             | Neon pooled PostgreSQL URL (runtime) |
+| `DIRECT_DATABASE_URL`      | Neon direct URL (Prisma CLI only)    |
+| `DB_POOL_MAX`              | Prisma pool size (default 10)        |
+| `OUTBOX_SWEEP_INTERVAL_MS` | Fallback outbox sweep (default 20m)  |
+| `REDIS_DATABASE_URL`       | Redis connection string              |
+| `JWT_ACCESS_TOKEN_SECRET`  | Secret for access tokens             |
+| `JWT_REFRESH_TOKEN_SECRET` | Secret for refresh tokens            |
+| `JWT_RESET_TOKEN_SECRET`   | Secret for password reset tokens     |
+| `KAFKA_BROKER`             | Kafka broker address                 |
 
 Full list available in `.env.example`.
 

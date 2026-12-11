@@ -10,11 +10,14 @@ Email notification delivery microservice for the Nexus Commerce platform.
 - Retry logic with dead-letter queue for failed deliveries
 - Notification logging and status tracking
 
+This service is a **consumer only**: it has no outbox table and does not publish
+domain events. Its only Kafka writes are dead-letter messages.
+
 ## Tech Stack
 
 - **Runtime:** Node.js 24, TypeScript
 - **Framework:** Express 5
-- **Database:** PostgreSQL via Prisma ORM
+- **Database:** PostgreSQL via Prisma ORM (Neon)
 - **Templates:** EJS
 - **Email:** Nodemailer
 - **Messaging:** Kafka (event-driven notifications)
@@ -23,14 +26,15 @@ Email notification delivery microservice for the Nexus Commerce platform.
 
 Copy `.env.example` to `.env` and configure:
 
-| Variable       | Description                  |
-| -------------- | ---------------------------- |
-| `KAFKA_BROKER` | Kafka broker address         |
-| `SMTP_HOST`    | SMTP server host             |
-| `SMTP_PORT`    | SMTP server port             |
-| `SMTP_USER`    | SMTP authentication username |
-| `SMTP_PASS`    | SMTP authentication password |
-| `DATABASE_URL` | PostgreSQL connection string |
+| Variable             | Description                                       |
+| -------------------- | ------------------------------------------------- |
+| `DATABASE_URL`       | Neon pooled PostgreSQL connection string          |
+| `DIRECT_DATABASE_URL`| Neon direct connection string (Prisma CLI only)   |
+| `DB_POOL_MAX`        | Prisma pool size (default 10)                     |
+| `REDIS_DATABASE_URL` | Redis connection string                           |
+| `KAFKA_BROKER`       | Kafka broker address                              |
+| `RESEND_API_KEY`     | Resend API key                                    |
+| `RESEND_FROM_EMAIL`  | Sender address                                    |
 
 Full list available in `.env.example`.
 

@@ -30,3 +30,30 @@
 ### Verification
 - tsc --noEmit clean (identity-service, api-gateway).
 - pnpm run check-types and pnpm run build pass.
+
+## Neon PostgreSQL migration + event-triggered outbox (2026-12-08)
+
+### Changes
+- Runtime DB is Neon `neondb`; services use the pooled `DATABASE_URL`. Prisma CLI prefers `DIRECT_DATABASE_URL` and falls back to `DATABASE_URL` with a warning when it is absent.
+- Prisma pool: `max = Number(DB_POOL_MAX) || 10`, `connectionTimeoutMillis = 12000` (fail fast), `idleTimeoutMillis = 30000`.
+- Removed raw `e.params` from slow-query logs (PII/credential hygiene) in identity and notification.
+- Outbox delivery replaced the 5s interval poller with an event-triggered drain (ADR 0009, supersedes ADR 0001):
+  - `triggerOutbox()` after a committed transaction that wrote an outbox row (identity-service call sites).
+  - Startup drain, plus a fallback sweep every `OUTBOX_SWEEP_INTERVAL_MS` (default 20 min).
+  - Single-run guard: a trigger during a drain requests one extra pass.
+  - Drain-level exponential backoff capped at the sweep interval; rows are marked COMPLETED only after Kafka acknowledges.
+- notification-service is consumer-only; it has no outbox table and does not start a poller.
+- Applied pending migrations: identity `20261106104452_init`; notification `20260813160027_init` and `20260823220000_drop_dead_letter_queue`.
+
+### Verification
+- `pnpm run check-types`: PASS (10/10 tasks).
+- `pnpm run build`: PASS (12/12 tasks).
+- packages/kafka Vitest: PASS (33 tests / 6 files), including Kafka down→recovery, restart backlog, trigger-during-drain, and sweep-catches-missed-trigger.
+- identity-service Vitest: PASS (8 tests / 5 files).
+- identity startup reaches DB/Redis/Kafka and the outbox drain; it stops only because no SUPER_ADMIN exists and bootstrap env vars are unset (expected on a fresh DB).
+- notification-service startup and graceful shutdown PASS.
+
+### Remaining
+- Health endpoints were verified DB-free; do not add DB probes.
+- Seed a SUPER_ADMIN via env before starting identity-service in this fresh environment.
+- The JWT env variable names in `services/identity-service/.env.example` are owned by the social-login migration.

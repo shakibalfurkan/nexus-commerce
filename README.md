@@ -6,7 +6,7 @@ An event-driven multivendor e-commerce platform built as TypeScript microservice
 
 ## Highlights
 
-- **Transactional outbox:** events are written in the same database transaction as the business change, then published to Kafka by a shared poller.
+- **Transactional outbox:** events are written in the same database transaction as the business change, then published to Kafka by a shared outbox engine triggered on commit, with a 20-minute fallback sweep.
 - **Dead-letter handling:** failed events from any service flow to one DLQ topic and are stored centrally for admin review and manual redrive.
 - **Secure sessions:** short-lived JWT access tokens, rotating refresh tokens stored hashed in Redis, and reuse detection that revokes the whole token family.
 - **Idempotent consumers** with retry, backoff, and an audit log for every notification.
@@ -21,7 +21,7 @@ flowchart TB
   GW["api-gateway"] --> ID["identity-service"]
   GW --> CAT["catalog-service"]
   GW --> ORD["order-service"]
-  ID --> IDDB[("identity_db<br/>PostgreSQL")]
+  ID --> IDDB[("Neon PostgreSQL<br/>neondb")]
   CAT --> CATDB[("catalog_db<br/>MongoDB")]
   ORD --> ORDDB[("order_db<br/>PostgreSQL")]
   ID --> RED[("Redis<br/>refresh tokens, rate limits")]
@@ -29,7 +29,7 @@ flowchart TB
   ID -- outbox --> K["Kafka<br/>domain-events, dead-letter-queue"]
   ORD -- outbox --> K
   K --> NTF["notification-service"]
-  NTF --> NTFDB[("notification_db<br/>PostgreSQL")]
+  NTF --> NTFDB[("Neon PostgreSQL<br/>neondb")]
   NTF --> MAIL["Resend (email)"]
   K -- DLQ --> ID
 ```
@@ -39,8 +39,8 @@ flowchart TB
 | Service                | Responsibility                                                                                                                                                 | Database                            |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
 | `api-gateway`          | Single public entrypoint: routing, CORS, rate limiting, signed internal calls                                                                                  | None                                |
-| `identity-service`     | Registration, login, OTP, password reset, JWT and refresh rotation, profiles, roles, account delete/restore, admin operations, central DLQ storage and redrive | PostgreSQL `identity_db`, Redis     |
-| `notification-service` | Consumes domain events, sends email via Resend, idempotency, retries, audit log                                                                                | PostgreSQL `notification_db`        |
+| `identity-service`     | Registration, login, OTP, password reset, JWT and refresh rotation, profiles, roles, account delete/restore, admin operations, central DLQ storage and redrive | Neon PostgreSQL (`neondb`), Redis     |
+| `notification-service` | Consumes domain events, sends email via Resend, idempotency, retries, audit log                                                                                | Neon PostgreSQL (`neondb`)            |
 | `catalog-service`      | Shops, products, product attributes, reviews, store settings                                                                                                   | MongoDB Atlas                       |
 | `order-service`        | Cart, orders, inventory, payments and an immutable payment ledger (isolated module/schema)                                                                     | PostgreSQL `order_db`, Redis (cart) |
 
@@ -59,7 +59,7 @@ The dashboard is a single app. Seller routes cover store, products, and orders. 
 
 | Store                                         | Provider | Used for                                     |
 | --------------------------------------------- | -------- | -------------------------------------------- |
-| PostgreSQL (one instance, separate databases) | Aiven    | `identity_db`, `notification_db`, `order_db` |
+| PostgreSQL (one database per service)         | Neon     | `neondb` (identity, notification)            |
 | MongoDB                                       | Atlas M0 | `catalog_db`                                 |
 | Redis                                         | Upstash  | Refresh tokens, rate limiting, cart, caching |
 | Kafka                                         | Aiven    | `domain-events`, `dead-letter-queue`         |
@@ -69,8 +69,8 @@ Key patterns are one database per service and no cross-service database reads. S
 ## Event-driven design
 
 1. A service writes its business change and an `OutboxEvent` row in **one transaction**.
-2. A shared poller (`packages/kafka`) claims pending rows every 5 seconds, publishes them to Kafka, and marks them completed.
-3. A failed publish is retried with exponential backoff. After max retries the row becomes `DEAD` and a message is published to `dead-letter-queue`.
+2. After that transaction commits, the service triggers the shared drain (`packages/kafka`). It claims pending rows, publishes them to Kafka, and marks each completed only after Kafka acknowledges it. There is no constant poller: startup drains leftover rows, and a fallback sweep every 20 minutes catches a missed trigger without keeping Neon compute awake.
+3. A failed publish is retried with exponential backoff (capped at the sweep interval). After max retries the row becomes `DEAD` and a message is published to `dead-letter-queue`.
 4. `identity-service` stores every dead letter centrally. Admins can inspect it and redrive it. Redrive is **manual only** for order and payment events.
 5. Consumers are idempotent and deduplicate by event id.
 
@@ -91,14 +91,11 @@ Trade-offs are recorded in [`docs/adr`](docs/adr):
 
 | ADR  | Decision                                                                                                                                        |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0001 | Turborepo monorepo with shared packages                                                                                                         |
-| 0002 | Merge auth and user into `identity-service` (shared transaction boundary, always deployed together)                                             |
-| 0003 | Outbox with an interval poller instead of LISTEN/NOTIFY or CDC (CockroachDB lacks LISTEN/NOTIFY, and CDC needs Kafka Connect, which isn't free) |
-| 0004 | Central dead-letter handling in `identity-service`                                                                                              |
-| 0005 | Refresh tokens in Redis with rotation and reuse detection                                                                                       |
-| 0006 | Free-tier data store choices (Aiven connection limits, Atlas M0 limits, CockroachDB free plan closed to new accounts)                           |
-| 0007 | Payments live inside `order-service` (one transaction for stock, order, payment)                                                                |
-| 0008 | Account deletion lifecycle: 30-day owner restore, 60-day admin restore                                                                          |
+| 0001 | Outbox delivery strategy — uniform shared engine (superseded by 0009)                                                                           |
+| 0002 | Role-specific auth flows, admin invites, and role sync                                                                                          |
+| 0007 | Account deletion lifecycle: 30-day owner restore, 60-day admin restore                                                                          |
+| 0008 | Super-admin bootstrap                                                                                                                           |
+| 0009 | Event-triggered outbox delivery on Neon (supersedes 0001)                                                                                       |
 
 The project uses microservices on purpose, to practice distributed patterns. At this scale, a modular monolith would also be a reasonable choice.
 
@@ -116,7 +113,7 @@ nexus-commerce/
 │   ├── catalog-service/
 │   └── order-service/
 ├── packages/
-│   ├── kafka/             # EventBus, OutboxPoller, dead-letter helper
+│   ├── kafka/             # EventBus, event-triggered outbox drain, DLQ
 │   ├── event-contracts/   # event schemas, topic names
 │   ├── logger/            # structured logging with redaction
 │   ├── redis/
@@ -163,7 +160,10 @@ Common environment variables (each service has its own `.env.example`):
 
 | Variable                                           | Purpose                                           |
 | -------------------------------------------------- | ------------------------------------------------- |
-| `DATABASE_URL`                                     | PostgreSQL connection string (Aiven requires TLS) |
+| `DATABASE_URL`                                     | Neon pooled connection string used at runtime     |
+| `DIRECT_DATABASE_URL`                              | Neon direct connection string used by Prisma CLI  |
+| `DB_POOL_MAX`                                      | Prisma pool size per service (default 10)         |
+| `OUTBOX_SWEEP_INTERVAL_MS`                         | Fallback outbox sweep interval (default 20 min)   |
 | `REDIS_DATABASE_URL`                               | Redis connection                                  |
 | `KAFKA_BROKER`, `KAFKA_USERNAME`, `KAFKA_PASSWORD` | Kafka credentials                                 |
 
