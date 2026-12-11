@@ -1,19 +1,10 @@
 import type { UserRoles } from "../../generated/prisma/enums.js";
+import { isAdminRole } from "./userRoles.js";
 import type {
-  AdminProfile,
   CustomerProfile,
-  SellerProfile,
   ShippingAddress,
   User,
 } from "../../generated/prisma/client.js";
-
-/**
- * Response DTOs + mappers. They describe what identity-service can actually return
- * for the current Prisma schema (role is a list; the seller profile has no shop
- * columns yet), so a response shape can never drift from the database.
- */
-
-// ─── Response DTOs ───
 
 export interface ShippingAddressDTO {
   id: string;
@@ -34,15 +25,10 @@ export interface CustomerProfileDTO {
   phone: string | null;
   avatar: string | null;
   dateOfBirth: string | null;
+  termsAcceptedAt: string | null;
+  marketingOptIn: boolean;
+  marketingOptInAt: string | null;
   shippingAddresses: ShippingAddressDTO[];
-}
-
-export interface SellerProfileDTO {
-  firstName: string;
-  lastName: string;
-  phone: string | null;
-  avatar: string | null;
-  bio: string | null;
 }
 
 export interface AdminProfileDTO {
@@ -63,24 +49,24 @@ export interface UserResponseDTO {
   blockedUntil: string | null;
   createdAt: string;
   updatedAt: string;
-  profile: CustomerProfileDTO | SellerProfileDTO | AdminProfileDTO | null;
+  profile: CustomerProfileDTO | AdminProfileDTO | null;
 }
 
-/** Input for creating the bare user record (profiles are written separately). */
 export interface CreateUserRecordInput {
   id: string;
   email: string;
+  password: string;
   role: UserRoles;
+  firstName: string;
+  lastName: string;
+  phone?: string;
+  avatar?: string;
 }
 
-// ─── Mapper Functions ───
-
-type UserWithProfiles = User & {
+export type UserWithProfiles = User & {
   customerProfile?:
     | (CustomerProfile & { shippingAddresses: ShippingAddress[] })
     | null;
-  sellerProfile?: SellerProfile | null;
-  adminProfile?: AdminProfile | null;
 };
 
 function mapShippingAddress(address: ShippingAddress): ShippingAddressDTO {
@@ -100,57 +86,50 @@ function mapShippingAddress(address: ShippingAddress): ShippingAddressDTO {
 
 function mapCustomerProfile(
   profile: CustomerProfile & { shippingAddresses: ShippingAddress[] },
+  user: User,
 ): CustomerProfileDTO {
   return {
-    firstName: profile.firstName,
-    lastName: profile.lastName,
-    phone: profile.phone ?? null,
-    avatar: profile.avatar ?? null,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    phone: user.phone ?? null,
+    avatar: user.avatar ?? null,
     dateOfBirth: profile.dateOfBirth?.toISOString() ?? null,
+    termsAcceptedAt: profile.termsAcceptedAt?.toISOString() ?? null,
+    marketingOptIn: profile.marketingOptIn,
+    marketingOptInAt: profile.marketingOptInAt?.toISOString() ?? null,
     shippingAddresses: profile.shippingAddresses.map(mapShippingAddress),
   };
 }
 
-function mapSellerProfile(profile: SellerProfile): SellerProfileDTO {
+function mapAdminProfile(user: User): AdminProfileDTO {
   return {
-    firstName: profile.firstName,
-    lastName: profile.lastName,
-    phone: profile.phone ?? null,
-    avatar: profile.avatar ?? null,
-    bio: profile.bio ?? null,
-  };
-}
-
-function mapAdminProfile(profile: AdminProfile): AdminProfileDTO {
-  return {
-    firstName: profile.firstName,
-    lastName: profile.lastName,
-    phone: profile.phone ?? null,
-    avatar: profile.avatar ?? null,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    phone: user.phone ?? null,
+    avatar: user.avatar ?? null,
   };
 }
 
 export function toUserResponseDTO(user: UserWithProfiles): UserResponseDTO {
-  let profile: CustomerProfileDTO | SellerProfileDTO | AdminProfileDTO | null =
-    null;
+  let profile: CustomerProfileDTO | AdminProfileDTO | null = null;
 
   if (user.customerProfile) {
-    profile = mapCustomerProfile(user.customerProfile);
-  } else if (user.sellerProfile) {
-    profile = mapSellerProfile(user.sellerProfile);
-  } else if (user.adminProfile) {
-    profile = mapAdminProfile(user.adminProfile);
+    profile = mapCustomerProfile(user.customerProfile, user);
+  } else if (user.role.some(isAdminRole)) {
+    profile = mapAdminProfile(user);
   }
+
+  const isDeleted = user.deletedAt !== null;
 
   return {
     id: user.id,
     email: user.email,
     role: user.role,
-    isActive: user.isActive,
-    isBlocked: user.isBlocked,
-    isDeleted: user.deletedAt !== null,
+    isActive: !isDeleted,
+    isBlocked: false,
+    isDeleted,
     deletedAt: user.deletedAt?.toISOString() ?? null,
-    blockedUntil: user.blockedUntil?.toISOString() ?? null,
+    blockedUntil: null,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
     profile,

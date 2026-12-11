@@ -1,21 +1,39 @@
+import crypto from "crypto";
 import { z } from "zod";
 import { AuthValidation } from "../modules/auth/auth.validation.js";
+import { emailField } from "../modules/users/profileFields.js";
 import { UserRoles } from "../generated/prisma/enums.js";
-import * as CredentialRepository from "../repositories/credential.js";
 import { prisma } from "../lib/prisma.js";
 import config from "../config/index.js";
 import logger from "../utils/logger.js";
 import { hashPassword } from "../utils/passwordHandler.js";
 import { provisionAccount } from "../modules/users/provisionAccount.js";
 import * as UserRepository from "../repositories/user.js";
-import { writeAuditLog } from "../repositories/auditLog.js";
-import { ConflictError } from "@nexus/errors";
+import { isPrismaUniqueViolation } from "@nexus/shared-utils";
+
+/**
+ * A problem the operator must fix (bad/missing env, conflicting account).
+ * Retrying the bootstrap cannot solve it, so the retry loop fails fast.
+ */
+class SuperAdminConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SuperAdminConfigError";
+  }
+}
+
+const nameField = (fallback: string) =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value || fallback);
 
 const envSchema = z.object({
-  email: AuthValidation.emailSchema,
+  email: emailField,
   password: AuthValidation.passwordSchema,
-  firstName: z.string().min(1).default("Super"),
-  lastName: z.string().min(1).default("Admin"),
+  firstName: nameField("Super"),
+  lastName: nameField("Admin"),
 });
 
 export interface SuperAdminEnv {
@@ -27,146 +45,137 @@ export interface SuperAdminEnv {
 
 /**
  * Phase A: validate env vars only when a bootstrap is actually needed.
- * Throws with a clear message on missing/invalid values.
+ * Throws with the concrete field errors instead of a generic message.
  */
 export function validateSuperAdminEnv(): SuperAdminEnv {
   const raw = {
     email: config.super_admin_email,
     password: config.super_admin_password,
-    firstName: config.super_admin_first_name ?? "Super",
-    lastName: config.super_admin_last_name ?? "Admin",
+    firstName: config.super_admin_first_name,
+    lastName: config.super_admin_last_name,
   };
 
   const parsed = envSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new Error(
-      "No SUPER_ADMIN exists and SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD are not set or invalid",
+    const details = parsed.error.issues
+      .map((issue) => `${issue.path.join(".") || "env"}: ${issue.message}`)
+      .join("; ");
+    throw new SuperAdminConfigError(
+      `No active SUPER_ADMIN exists and SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD are not set or invalid (${details})`,
     );
   }
   return parsed.data;
 }
 
+/**
+ * Only *active* super admins count: a soft-deleted account cannot log in, so
+ * treating it as present would lock every admin out of the system.
+ */
 export async function hasSuperAdmin(): Promise<boolean> {
-  return CredentialRepository.existsSuperAdmin();
+  const count = await prisma.user.count({
+    where: { role: { has: UserRoles.SUPER_ADMIN }, deletedAt: null },
+  });
+  return count > 0;
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    (err as { code: string }).code === "P2002"
-  );
+function isSuperAdminOnly(roles: readonly UserRoles[]): boolean {
+  return roles.length === 1 && roles.includes(UserRoles.SUPER_ADMIN);
 }
 
 export async function createSuperAdmin(env: SuperAdminEnv): Promise<void> {
-  const existing = await CredentialRepository.findByEmail(env.email);
+  // Include soft-deleted rows: the email unique constraint spans them, so a
+  // deleted credential would otherwise surface as a raw P2002 here.
+  const existing = await UserRepository.findUserByEmailIncludingDeleted(
+    env.email,
+  );
+
   if (existing) {
+    if (existing.isDeleted) {
+      throw new SuperAdminConfigError(
+        "SUPER_ADMIN_EMAIL belongs to a soft-deleted account; restore that account or point SUPER_ADMIN_EMAIL at a different address",
+      );
+    }
+
     const roles = existing.role ?? [];
-    if (roles.includes(UserRoles.SUPER_ADMIN)) {
-      // Idempotent: only ensure profile exists.
-      try {
-        await provisionAccount({
-          id: existing.id,
-          email: existing.email,
-          role: UserRoles.SUPER_ADMIN,
-          actorId: existing.id,
-          firstName: env.firstName,
-          lastName: env.lastName,
-          createRoleProfile: (tx) =>
-            UserRepository.createAdminProfile(existing.id, env.firstName, env.lastName, tx),
-        });
-      } catch {
-        // profile likely exists; ignore
-      }
+    if (isSuperAdminOnly(roles)) {
+      logger.info(
+        "SUPER_ADMIN already exists for SUPER_ADMIN_EMAIL; skipping creation.",
+      );
       return;
     }
-    throw new Error(
-      `SUPER_ADMIN_EMAIL belongs to an existing ${roles.join(",")} credential; aborting (admin identities never hold customer/seller/plain-ADMIN roles)`,
+
+    throw new SuperAdminConfigError(
+      `SUPER_ADMIN_EMAIL belongs to an existing ${roles.join(",")} credential; aborting (admin identities hold SUPER_ADMIN only)`,
     );
   }
 
-  const hashedPassword = await hashPassword(
+  const passwordHash = await hashPassword(
     env.password,
     config.bcrypt_salt_round,
   );
+  const id = crypto.randomUUID();
 
-  let credentialId: string;
   try {
-    const credential = await prisma.credential.create({
-      data: {
-        email: env.email,
-        password: hashedPassword,
-        role: [UserRoles.SUPER_ADMIN],
-      },
-    });
-    credentialId = credential.id;
-  } catch (err) {
-    if (isUniqueViolation(err)) {
-      // Another instance won the race; re-check.
-      const again = await CredentialRepository.findByEmail(env.email);
-      if (again && again.role.includes(UserRoles.SUPER_ADMIN)) return;
-      throw err;
-    }
-    throw err;
-  }
-
-  // Profile + audit, with compensation on failure (mirror invite accept).
-  try {
+    // Single transaction: user row + audit entry + user.registered event.
+    // Passing the pre-hashed password keeps hashing at the boundary.
     await provisionAccount({
-      id: credentialId,
+      id,
       email: env.email,
-      password: undefined,
+      password: passwordHash,
       role: UserRoles.SUPER_ADMIN,
       actorId: "system",
       firstName: env.firstName,
       lastName: env.lastName,
-      createRoleProfile: (tx) =>
-        UserRepository.createAdminProfile(credentialId, env.firstName, env.lastName, tx),
-    });
-
-    await prisma.$transaction(async (tx) => {
-      await writeAuditLog(tx, {
-        actorId: "system",
-        action: "SUPER_ADMIN_BOOTSTRAPPED",
-        targetId: credentialId,
-        targetType: "Credential",
-        newValues: { email: env.email, role: "SUPER_ADMIN" },
-      });
+      auditAction: "SUPER_ADMIN_BOOTSTRAPPED",
+      createRoleProfile: async () => undefined,
     });
   } catch (err) {
-    // Compensation: remove credential so retry converges (profile never created).
-    try {
-      await prisma.credential.delete({ where: { id: credentialId } });
-    } catch {
-      // ignore
+    // Another instance may have created the same account between our lookup
+    // and the insert; converge instead of failing startup.
+    if (isPrismaUniqueViolation(err)) {
+      const again = await UserRepository.findUserByEmailIncludingDeleted(
+        env.email,
+      );
+      if (
+        again &&
+        !again.isDeleted &&
+        again.role.includes(UserRoles.SUPER_ADMIN)
+      ) {
+        return;
+      }
     }
-    throw err;
+    throw err instanceof Error ? err : new Error(String(err));
   }
 }
 
 export async function bootstrapSuperAdminWithRetry(): Promise<void> {
+  if (await hasSuperAdmin()) {
+    logger.info("SUPER_ADMIN already exists; skipping bootstrap.");
+    return;
+  }
+
   const env = validateSuperAdminEnv();
-  const delays = [1000, 2000, 4000, 8000, 16000];
-  let lastErr: unknown;
-  for (let i = 0; i < delays.length; i++) {
+  const maxAttempts = 5;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       await createSuperAdmin(env);
-      logger.info("SUPER_ADMIN bootstrap completed");
       return;
     } catch (err) {
-      lastErr = err;
-      logger.error("SUPER_ADMIN bootstrap attempt failed", {
-        attempt: i + 1,
-        error: err instanceof Error ? err.message : String(err),
-      });
-      if (i < delays.length - 1) {
-        await new Promise((r) => setTimeout(r, delays[i]));
+      // Configuration conflicts are permanent — do not burn 5 retries on them.
+      if (err instanceof SuperAdminConfigError) throw err;
+
+      logger.error(
+        `Super admin bootstrap attempt ${attempt}/${maxAttempts} failed`,
+        err,
+      );
+
+      if (attempt === maxAttempts) {
+        throw err instanceof Error ? err : new Error(String(err));
       }
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, 1000 * 2 ** (attempt - 1)),
+      );
     }
   }
-  throw lastErr;
 }
-
-// Keep ConflictError referenced (compensation parity) — unused guard.
-void ConflictError;

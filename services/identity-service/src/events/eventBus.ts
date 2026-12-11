@@ -3,7 +3,7 @@ import logger from "../utils/logger.js";
 import { kafka, producer } from "../lib/kafka.js";
 
 /**
- * auth-service's single {@link EventBus} instance.
+ * identity-service's single {@link EventBus} instance.
  *
  * WHY `createEventBus()` is called EXACTLY ONCE here (and nowhere else in this
  * service): the factory is not a singleton — every call builds a fresh closure

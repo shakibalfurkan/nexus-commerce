@@ -3,6 +3,7 @@ import type { SubscribeMessageContext } from "@nexus/kafka";
 import { parseJsonMessage } from "@nexus/kafka";
 import * as repository from "./deadLetterEvent.repository.js";
 import logger from "../../utils/logger.js";
+import { isPrismaUniqueViolation } from "@nexus/shared-utils";
 
 /**
  * Central dead-letter consumer — subscribes to KafkaTopics.DLQ and persists
@@ -60,12 +61,7 @@ export async function handleDeadLetterMessage(
     // Genuine local error (DB down) — rethrow so KafkaJS redelivers rather
     // than silently dropping the event. Duplicate-key races on redelivery are
     // expected at-least-once noise, not failures.
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      (error as { code?: unknown }).code === "P2002"
-    ) {
+    if (isPrismaUniqueViolation(error)) {
       logger.warn("Duplicate dead-letter event — already recorded", {
         sourceService: payload.sourceService,
         eventId: payload.originalEventId,

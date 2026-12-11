@@ -1,9 +1,8 @@
-import type { PrismaClient } from "../generated/prisma/client.js";
+import { prisma } from "../lib/prisma.js";
 
-export type PrismaTransaction = Omit<
-  PrismaClient,
-  "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends"
->;
+export type PrismaTransaction =
+  | Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
+  | typeof prisma;
 
 export interface CursorPaginationParams {
   cursor?: string;

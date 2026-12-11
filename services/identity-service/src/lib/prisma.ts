@@ -33,6 +33,9 @@ const adapter = new PrismaPg({
 
 const prisma = new PrismaClient({
   adapter,
+  omit: {
+    user: { passwordHash: true },
+  },
   log: [
     { level: "query", emit: "event" },
     { level: "error", emit: "stdout" },
@@ -64,3 +67,4 @@ async function disconnectPrisma(): Promise<void> {
 }
 
 export { prisma, disconnectPrisma };
+export type PrismaClientType = typeof prisma;

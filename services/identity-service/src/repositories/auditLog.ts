@@ -2,8 +2,8 @@ import type { PrismaTransaction } from "../types/database.types.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
 /**
- * auth-service audit trail writer — one place that knows the AuditLog row
- * shape, so invite creation/consumption, role sync and tamper detection all
+ * identity-service audit trail writer — one place that knows the AuditLog row
+ * shape, so invite creation/consumption, and tamper detection all
  * record the same fields.
  *
  * `client` is either the global `prisma` client or a transaction client, so a
