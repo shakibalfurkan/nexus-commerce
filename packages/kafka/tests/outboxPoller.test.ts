@@ -65,6 +65,7 @@ function createFakeDb(rows: OutboxEventRow[]): OutboxEventDb {
         Object.assign(row, args.data);
         return { ...row };
       },
+      deleteMany: async () => ({ count: 0 }),
     },
   };
 }

@@ -65,6 +65,7 @@ export class OutboxPoller {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private nextRetryAt = 0;
   private consecutiveFailures = 0;
+  private lastCleanupAt = 0;
 
   constructor(deps: OutboxPollerDeps) {
     this.deps = deps;
@@ -239,6 +240,22 @@ export class OutboxPoller {
 
   private async processNextBatch(): Promise<BatchResult> {
     const empty: BatchResult = { claimed: 0, completed: 0, failed: 0 };
+
+    // Hourly retention cleanup: drop COMPLETED outbox rows older than 7 days.
+    const nowMs = Date.now();
+    if (nowMs - this.lastCleanupAt >= 60 * 60 * 1000) {
+      this.lastCleanupAt = nowMs;
+      try {
+        await this.deps.prisma.outboxEvent.deleteMany({
+          where: {
+            status: "COMPLETED",
+            processedAt: { lt: new Date(nowMs - 7 * 24 * 60 * 60 * 1000) },
+          },
+        });
+      } catch (error) {
+        this.logger.warn("[OutboxPoller] Retention cleanup failed", error);
+      }
+    }
 
     const now = new Date();
     const lockTimeout = new Date(now.getTime() - this.options.lockTimeoutMs);

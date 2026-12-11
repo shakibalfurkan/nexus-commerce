@@ -118,6 +118,9 @@ export interface OutboxEventDelegate {
   findMany(args: OutboxFindManyArgs): Promise<OutboxEventRow[]>;
   updateMany(args: OutboxUpdateManyArgs): Promise<{ count: number }>;
   update(args: OutboxUpdateArgs): Promise<OutboxEventRow>;
+  deleteMany(args: {
+    where: { status: "COMPLETED"; processedAt: { lt: Date } };
+  }): Promise<{ count: number }>;
 }
 
 /** The slice of the Prisma client the poller needs. */

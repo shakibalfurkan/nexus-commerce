@@ -6,7 +6,7 @@ import { v4 as uuidv4 } from "uuid";
  * `tx` is REQUIRED (never optional, never falling back to a global client).
  * The outbox insert MUST happen inside the same transaction as the business
  * write; a silent fallback to a global Prisma client broke that atomicity
- * guarantee (the historical auth-service bug). Callers MUST pass the `tx` from
+ * guarantee (the historical identity-service bug). Callers MUST pass the `tx` from
  * their enclosing `prisma.$transaction(async (tx) => { ... })`.
  *
  * `tx` is typed `unknown` on purpose: `@nexus/kafka` is Prisma-agnostic and its
