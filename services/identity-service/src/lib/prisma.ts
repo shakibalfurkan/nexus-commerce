@@ -1,9 +1,14 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client.js";
+import { loadEnv } from "@nexus/config";
 import logger from "../utils/logger.js";
 import { InternalServerError } from "@nexus/errors";
 
-const connectionString = process.env.DATABASE_URL!;
+loadEnv();
+
+// Runtime uses the POOLED Neon URL. `DIRECT_DATABASE_URL` is only for Prisma
+// CLI/migrations (see prisma.config.ts) and must never be used by the app.
+const connectionString = process.env.DATABASE_URL;
 
 if (!connectionString) {
   throw new InternalServerError(
@@ -12,9 +17,12 @@ if (!connectionString) {
 }
 
 const POOL_CONFIG = {
-  max: 3,
-  connectionTimeoutMillis: 5000,
-  idleTimeoutMillis: 30000,
+  max: Number(process.env.DB_POOL_MAX) || 10,
+  // Fail fast if the database is unreachable instead of hanging a request for
+  // a full minute. Neon's connection budget is protected by `max`, not by a
+  // long connect timeout.
+  connectionTimeoutMillis: 12_000,
+  idleTimeoutMillis: 30_000,
   maxUses: 7500,
 } as const;
 
@@ -36,9 +44,10 @@ const prisma = new PrismaClient({
 
 prisma.$on("query", (e) => {
   if (e.duration > 1000) {
+    // NEVER log `e.params`: auth/user queries bind emails, tokens, reset codes,
+    // and password hashes. The SQL text only contains placeholders.
     logger.warn("Slow query detected", {
       query: e.query,
-      params: e.params,
       duration: e.duration,
       target: e.target,
     });

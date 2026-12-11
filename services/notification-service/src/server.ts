@@ -19,7 +19,7 @@ async function main(): Promise<void> {
     await redis!.ping();
     logger.info("Redis Database handshake verified successfully.");
 
-    await startNotificationPipeline(); // Kafka consumer + outbox poller
+    await startNotificationPipeline(); // Kafka consumer only (no outbox in this service)
 
     const app = createApp();
     server = createServer(app);

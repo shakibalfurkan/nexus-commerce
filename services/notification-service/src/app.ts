@@ -27,6 +27,7 @@ function createApp(): Application {
     });
   });
 
+  // Intentionally DB-free: a health probe must never wake Neon compute.
   app.get("/health", (_req: Request, res: Response) => {
     res.status(200).json({
       success: true,
