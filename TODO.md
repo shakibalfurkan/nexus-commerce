@@ -109,7 +109,7 @@ PHASE 6 — Hardening (only what is missing)
 - Login lockout is one atomic increment inside a transaction.
 - Revoke all refresh families on password change and password reset.
 - Admin list endpoints are paginated with a max page size.
-- Outbox retention: add a small cleanup to the shared poller in
+- Outbox retention: add a small cleanup to the shared outbox engine in
   packages/kafka that deletes COMPLETED rows older than 7 days, running about
   hourly. Keep it minimal and show me the diff before committing, since it
   touches a shared package.

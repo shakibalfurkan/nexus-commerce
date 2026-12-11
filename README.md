@@ -178,10 +178,10 @@ Secrets for JWT signing, internal request signing, and the email provider are do
 | Shared transactional outbox and DLQ publishing                  | ✅ Done        |
 | Notification service (Resend, idempotency, retries)             | ✅ Done        |
 | Redis sliding-window rate limiting                              | ✅ Done        |
-| Merge auth and user into `identity-service`                     | 🚧 In progress |
-| Account delete and restore lifecycle                            | 🚧 In progress |
-| Central DLQ storage and admin redrive                           | 🚧 In progress |
-| `api-gateway`                                                   | 🚧 In progress |
+| Merge auth and user into `identity-service`                     | ✅ Done        |
+| Account delete and restore lifecycle                            | ✅ Done        |
+| Central DLQ storage and admin redrive                           | ✅ Done        |
+| `api-gateway`                                                   | ✅ Done        |
 | `catalog-service`, `order-service`                              | 📋 Planned     |
 | `customer-web`, `dashboard`                                     | 📋 Planned     |
 | Automated tests and CI                                          | 📋 Planned     |

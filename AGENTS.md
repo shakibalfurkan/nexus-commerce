@@ -61,7 +61,7 @@ Atlas M0, Upstash Redis (shared), Resend, Render.
 
 Zod validation at every external boundary (HTTP + Kafka payloads). Bcrypt
 passwords, never logged/stored plaintext. Short-lived JWT access tokens.
-Refresh tokens live in Redis (`auth:refresh:<credentialId>:<familyId>`), stored
+Refresh tokens live in Redis (`identity:refresh:<credentialId>:<familyId>`), stored
 as hashes only, rotated atomically (Lua), and reuse of a rotated token revokes
 the whole family. OTPs are stored hashed (HMAC), single-use, attempt-limited,
 short TTL.
