@@ -4,6 +4,7 @@ import { BadRequestError, ConflictError, ForbiddenError } from "@nexus/errors";
 import { prisma } from "../../lib/prisma.js";
 import { hashPassword } from "../../utils/passwordHandler.js";
 import { emitDomainEvent } from "@nexus/kafka";
+import { triggerOutbox } from "../../events/outboxPoller.js";
 import {
   AuthDomainEventTypes,
   UserDomainEventTypes,
@@ -117,7 +118,7 @@ async function createInvite(
   const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
   const inviteLink = `${config.admin_client_url}/accept-invite?token=${rawToken}`;
 
-  return prisma.$transaction(async (tx) => {
+  const createdInvite = await prisma.$transaction(async (tx) => {
     const invite = await AdminInviteRepository.create(
       { email, tokenHash, invitedById, expiresAt },
       tx,
@@ -150,6 +151,9 @@ async function createInvite(
       expiresAt: expiresAt.toISOString(),
     };
   });
+
+  triggerOutbox();
+  return createdInvite;
 }
 
 /**

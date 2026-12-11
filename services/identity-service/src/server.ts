@@ -32,7 +32,7 @@ async function main(): Promise<void> {
       await eventBus.connect();
       logger.info("Kafka producer connected successfully.");
 
-      // Start the outbox poller to process pending events
+      // Start the event-triggered outbox drain (startup drain + fallback sweep)
       await startOutboxPoller();
 
       // Subscribe the central dead-letter consumer to the DLQ topic

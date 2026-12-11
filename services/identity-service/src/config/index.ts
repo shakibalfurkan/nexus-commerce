@@ -20,6 +20,11 @@ const envSchema = zod.object({
   PASSWORD_RESET_TOKEN_EXPIRES_IN: zod.string().default("15m"),
   BCRYPT_SALT_ROUND: zod.coerce.number().default(12),
   INTERNAL_SERVICE_SECRET: zod.string().min(1),
+  OUTBOX_SWEEP_INTERVAL_MS: zod.coerce
+    .number()
+    .int()
+    .positive()
+    .default(20 * 60 * 1000),
   CUSTOMER_CLIENT_URL: zod.string().default("http://localhost:3000"),
   SELLER_CLIENT_URL: zod.string().default("http://localhost:5173"),
   ADMIN_CLIENT_URL: zod.string().default("http://localhost:5174"),
@@ -47,6 +52,9 @@ const config = {
   },
   bcrypt_salt_round: env.BCRYPT_SALT_ROUND,
   internal_service_secret: env.INTERNAL_SERVICE_SECRET,
+  outbox: {
+    sweep_interval_ms: env.OUTBOX_SWEEP_INTERVAL_MS,
+  },
   super_admin_email: env.SUPER_ADMIN_EMAIL,
   super_admin_password: env.SUPER_ADMIN_PASSWORD,
   super_admin_first_name: env.SUPER_ADMIN_FIRST_NAME,

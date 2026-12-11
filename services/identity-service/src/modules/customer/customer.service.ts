@@ -22,6 +22,7 @@ import { prisma } from "../../lib/prisma.js";
 import * as UserRepository from "../../repositories/user.js";
 import { writeAuditLog } from "../../repositories/auditLog.js";
 import { emitDomainEvent } from "@nexus/kafka";
+import { triggerOutbox } from "../../events/outboxPoller.js";
 import { UserDomainEventTypes } from "@nexus/event-contracts";
 import { provisionAccount } from "../users/provisionAccount.js";
 import type { UserResponseDTO } from "../users/user.dto.js";
@@ -163,6 +164,8 @@ async function becomeSeller(
       payload: { userId: actor.id, email: actor.email },
     });
   });
+
+  triggerOutbox();
 
   const updated = await UserRepository.findUserById(actor.id);
 

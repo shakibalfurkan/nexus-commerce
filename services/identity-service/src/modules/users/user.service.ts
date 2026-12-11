@@ -1,6 +1,7 @@
 import { prisma } from "../../lib/prisma.js";
 import { BadRequestError } from "@nexus/errors";
 import { emitDomainEvent } from "@nexus/kafka";
+import { triggerOutbox } from "../../events/outboxPoller.js";
 import { UserDomainEventTypes } from "@nexus/event-contracts";
 import type { UserResponseDTO } from "./user.dto.js";
 import * as UserRepository from "../../repositories/user.js";
@@ -53,6 +54,8 @@ async function deleteUser(id: string, actorId: string): Promise<void> {
       },
     });
   });
+
+  triggerOutbox();
 }
 
 async function hardDeleteUser(
@@ -118,6 +121,8 @@ async function restoreUser(
       payload: { userId: id, email: user.email },
     });
   });
+
+  triggerOutbox();
 
   return user;
 }

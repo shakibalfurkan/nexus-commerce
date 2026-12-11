@@ -1,6 +1,7 @@
 import { ConflictError, InternalServerError } from "@nexus/errors";
 import { prisma } from "../../lib/prisma.js";
 import { emitDomainEvent } from "@nexus/kafka";
+import { triggerOutbox } from "../../events/outboxPoller.js";
 import { UserDomainEventTypes } from "@nexus/event-contracts";
 import type { UserRoles } from "../../generated/prisma/enums.js";
 import type { PrismaTransaction } from "../../types/database.types.js";
@@ -104,8 +105,8 @@ export async function provisionAccount(
     return input.id;
   });
 
-  // Re-read so the response carries the profile that was just created and the
-  // read warms the cache with the complete record.
+  triggerOutbox();
+
   const user = await UserRepository.findUserById(userId);
 
   if (!user) {

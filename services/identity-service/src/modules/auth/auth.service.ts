@@ -21,6 +21,7 @@ import { OtpPurpose } from "../../constant/otp.js";
 import { UserRoles } from "../../generated/prisma/enums.js";
 import type { User as Credential } from "../../generated/prisma/client.js";
 import { emitDomainEvent } from "@nexus/kafka";
+import { triggerOutbox } from "../../events/outboxPoller.js";
 import { AuthDomainEventTypes } from "@nexus/event-contracts";
 import { buildJwtPayload } from "../../utils/token/buildJwtPayload.js";
 import { issueAccessToken } from "../../utils/token/issueToken.js";
@@ -228,6 +229,7 @@ async function emitOtpEmail(
       payload: { firstName, email, otp },
     });
   });
+  triggerOutbox();
 }
 
 /**
@@ -493,6 +495,7 @@ const requestPasswordReset = async (
       payload: { email, resetUiLink },
     });
   });
+  triggerOutbox();
 };
 
 const verifyPasswordReset = async (payload: {
@@ -568,6 +571,7 @@ const requestAccountRestore = async (email: string): Promise<void> => {
       payload: { email, otp },
     });
   });
+  triggerOutbox();
 };
 
 const verifyAccountRestore = async (
