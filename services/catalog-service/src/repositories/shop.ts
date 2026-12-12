@@ -81,6 +81,39 @@ export async function updateShop(
   ).exec();
 }
 
+/**
+ * Rating aggregate delta inside the caller's transaction (review module is
+ * the only caller). $inc sum/count, then stamp the derived average; a
+ * negative count means a logic bug upstream — clamp + zero so the invariant
+ * "count ≥ 0, avg ∈ [0,5]" always holds in stored data.
+ */
+export async function applyRatingDelta(
+  id: string | Types.ObjectId,
+  ratingDelta: number,
+  countDelta: number,
+  session: ClientSession,
+): Promise<void> {
+  const updated = await ShopModel.findByIdAndUpdate(
+    id,
+    { $inc: { ratingSum: ratingDelta, ratingCount: countDelta } },
+    { new: true, session },
+  ).exec();
+  if (!updated) return;
+  if (updated.ratingCount < 0) {
+    await ShopModel.findByIdAndUpdate(
+      id,
+      { $set: { ratingCount: 0, ratingSum: 0, ratingAvg: 0 } },
+      { session },
+    ).exec();
+    return;
+  }
+  const avg =
+    updated.ratingCount > 0
+      ? Math.round((updated.ratingSum / updated.ratingCount) * 10) / 10
+      : 0;
+  await ShopModel.findByIdAndUpdate(id, { $set: { ratingAvg: avg } }, { session }).exec();
+}
+
 export async function listPublic(params: {
   cursor?: string;
   limit: number;

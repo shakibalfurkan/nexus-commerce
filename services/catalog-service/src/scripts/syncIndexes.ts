@@ -3,6 +3,7 @@ import logger from "../utils/logger.js";
 import "../modules/shop/shop.model.js";
 import "../modules/category/category.model.js";
 import "../modules/product/product.model.js";
+import "../modules/review/review.model.js";
 import "../events/outboxEvent.model.js";
 import mongoose from "mongoose";
 

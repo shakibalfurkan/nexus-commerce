@@ -1,4 +1,4 @@
-import type { ClientSession, Types } from "mongoose";
+import mongoose, { type ClientSession, type Types } from "mongoose";
 import { ProductModel, type ProductDocument } from "../modules/product/product.model.js";
 import type {
   ProductAttribute,
@@ -316,6 +316,53 @@ export async function findPublicBySlug(slug: string): Promise<PublicProductRow |
       ratingCount: Number(shopDoc.ratingCount ?? 0),
     },
   };
+}
+
+/** Same delta contract as shops (see shop repository applyRatingDelta). */
+export async function applyRatingDelta(
+  id: string | Types.ObjectId,
+  ratingDelta: number,
+  countDelta: number,
+  session: ClientSession,
+): Promise<void> {
+  const updated = await ProductModel.findByIdAndUpdate(
+    id,
+    { $inc: { ratingSum: ratingDelta, ratingCount: countDelta } },
+    { new: true, session },
+  ).exec();
+  if (!updated) return;
+  if (updated.ratingCount < 0) {
+    await ProductModel.findByIdAndUpdate(
+      id,
+      { $set: { ratingCount: 0, ratingSum: 0, ratingAvg: 0 } },
+      { session },
+    ).exec();
+    return;
+  }
+  const avg =
+    updated.ratingCount > 0
+      ? Math.round((updated.ratingSum / updated.ratingCount) * 10) / 10
+      : 0;
+  await ProductModel.findByIdAndUpdate(id, { $set: { ratingAvg: avg } }, { session }).exec();
+}
+
+/** Public-visibility check by id (ACTIVE product of an ACTIVE shop). */
+export async function findPublicById(id: string): Promise<boolean> {
+  const rows = await ProductModel.aggregate([
+    { $match: { _id: new mongoose.Types.ObjectId(id), status: "ACTIVE" } },
+    {
+      $lookup: {
+        from: "shops",
+        localField: "shopId",
+        foreignField: "_id",
+        as: "shopDoc",
+      },
+    },
+    { $unwind: "$shopDoc" },
+    { $match: { "shopDoc.status": "ACTIVE" } },
+    { $limit: 1 },
+  ]).exec();
+  return rows.length > 0;
 }
 
 export async function findByIds(ids: string[]): Promise<ProductDocument[]> {
