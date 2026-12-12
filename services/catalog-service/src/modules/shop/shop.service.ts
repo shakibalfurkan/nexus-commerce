@@ -3,7 +3,13 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  ServiceUnavailableError,
 } from "@nexus/errors";
+import { cleanupTempFiles } from "../../middlewares/uploadImages.js";
+import {
+  imageProvider,
+  isImageStorageConfigured,
+} from "../../providers/cloudinaryImageProvider.js";
 import { CatalogDomainEventTypes } from "@nexus/event-contracts";
 import * as ShopRepository from "../../repositories/shop.js";
 import { writeCatalogOutboxEvent } from "../../events/mongoOutboxAdapter.js";
@@ -223,6 +229,56 @@ async function adminSetShopStatus(
   return toShopDTO(updated);
 }
 
+// ─── Image upload (multer temp → Cloudinary → attach → temp cleanup) ───
+
+async function uploadShopImage(
+  ownerId: string,
+  kind: "logo" | "banner",
+  file: Express.Multer.File,
+): Promise<ShopDTO> {
+  try {
+    const shop = await requireOwnShop(ownerId);
+    if (!isImageStorageConfigured) {
+      throw new ServiceUnavailableError("Image storage is not configured");
+    }
+    const uploaded = await imageProvider.upload(
+      file.path,
+      `nexus-catalog/shops/${String(shop._id)}`,
+    );
+    const urlField = kind === "logo" ? "logoUrl" : "bannerUrl";
+    const publicIdField = kind === "logo" ? "logoPublicId" : "bannerPublicId";
+    const previousPublicId = kind === "logo" ? shop.logoPublicId : shop.bannerPublicId;
+    let updated: ShopDocument;
+    try {
+      updated = await withMongoTransaction(async (session) => {
+        const next = await ShopRepository.updateShop(
+          shop._id,
+          { [urlField]: uploaded.url, [publicIdField]: uploaded.publicId },
+          session,
+        );
+        if (!next) throw new NotFoundError("Shop not found", "shop");
+        const ev = shopEventPayload(next, CatalogDomainEventTypes.SHOP_UPDATED);
+        await writeCatalogOutboxEvent(session, {
+          eventType: ev.eventType,
+          aggregateId: ev.aggregateId,
+          payload: ev.payload,
+        });
+        return next;
+      });
+    } catch (error) {
+      await imageProvider.destroy(uploaded.publicId);
+      throw error;
+    }
+    triggerOutbox();
+    if (previousPublicId && previousPublicId !== uploaded.publicId) {
+      void imageProvider.destroy(previousPublicId);
+    }
+    return toShopDTO(updated);
+  } finally {
+    cleanupTempFiles([file]);
+  }
+}
+
 export const ShopService = {
   createShop,
   getOwnShop,
@@ -234,4 +290,5 @@ export const ShopService = {
   adminListShops,
   adminSetShopStatus,
   requireOwnShop,
+  uploadShopImage,
 };

@@ -1,5 +1,6 @@
 import { BadRequestError, ConflictError, NotFoundError } from "@nexus/errors";
 import * as CategoryRepository from "../../repositories/category.js";
+import * as ProductRepository from "../../repositories/product.js";
 import { withMongoTransaction } from "../../lib/mongoose.js";
 import { isReservedSlug, slugCandidate, slugify } from "../../utils/slug.js";
 import type { CategoryDocument } from "./category.model.js";
@@ -122,8 +123,9 @@ async function deleteCategory(id: string): Promise<void> {
   if ((await CategoryRepository.countChildren(id)) > 0) {
     throw new ConflictError("Category has child categories", "id");
   }
-  // Product-reference guard is added with the product module (Phase 3):
-  // deleting a category that products point at would orphan them.
+  if ((await ProductRepository.countByCategory(id)) > 0) {
+    throw new ConflictError("Category has products", "id");
+  }
   await withMongoTransaction(async (session) => {
     await CategoryRepository.deleteCategory(id, session);
   });

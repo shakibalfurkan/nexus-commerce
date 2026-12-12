@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticate, requireRole } from "../../middlewares/auth.js";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
+import { uploadImages } from "../../middlewares/uploadImages.js";
 import validateRequest from "../../middlewares/validateRequest.js";
 import { ShopController } from "./shop.controller.js";
 import { ShopValidation } from "./shop.validation.js";
@@ -58,6 +59,24 @@ router.patch(
   requireRole("SELLER"),
   validateRequest(ShopValidation.sellerStatusSchema),
   ShopController.setOwnShopStatus,
+);
+
+router.post(
+  "/sellers/shop/logo",
+  authenticate,
+  requireRole("SELLER"),
+  rateLimiter({ maxRequests: 20, windowSeconds: 3600, route: "upload-shop-logo" }),
+  uploadImages("logo", 1),
+  ShopController.uploadShopImage("logo"),
+);
+
+router.post(
+  "/sellers/shop/banner",
+  authenticate,
+  requireRole("SELLER"),
+  rateLimiter({ maxRequests: 20, windowSeconds: 3600, route: "upload-shop-banner" }),
+  uploadImages("banner", 1),
+  ShopController.uploadShopImage("banner"),
 );
 
 router.get(

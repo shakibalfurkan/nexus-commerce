@@ -16,6 +16,9 @@ export default defineConfig({
       JWT_AUDIENCE: "nexus-clients",
       INTERNAL_SERVICE_SECRET: "test-internal-secret",
     },
+    // Integration suites share one test database (clearDb per test), so
+    // test files must not run concurrently against it.
+    fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 120_000,
   },

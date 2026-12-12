@@ -1,6 +1,8 @@
 import type { Request, Response } from "express";
 import catchAsync from "../../utils/catchAsync.js";
 import sendResponse from "../../utils/sendResponse.js";
+import { BadRequestError } from "@nexus/errors";
+import { stagedFiles } from "../../middlewares/uploadImages.js";
 import { ShopService } from "./shop.service.js";
 import type { CreateShopInput, UpdateShopInput } from "./shop.types.js";
 
@@ -76,6 +78,14 @@ const adminSetShopStatus = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: 200, success: true, message: "Shop status updated", data: result });
 });
 
+const uploadShopImage = (kind: "logo" | "banner") =>
+  catchAsync(async (req: Request, res: Response) => {
+    const file = stagedFiles(req)[0];
+    if (!file) throw new BadRequestError("No image file provided", "file");
+    const result = await ShopService.uploadShopImage(req.user!.id, kind, file);
+    sendResponse(res, { statusCode: 200, success: true, message: "Image uploaded", data: result });
+  });
+
 export const ShopController = {
   createShop,
   getOwnShop,
@@ -86,4 +96,5 @@ export const ShopController = {
   listPublicShops,
   adminListShops,
   adminSetShopStatus,
+  uploadShopImage,
 };

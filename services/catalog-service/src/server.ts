@@ -5,6 +5,7 @@ import { eventBus } from "./events/eventBus.js";
 import { startOutboxPoller, stopOutboxPoller } from "./events/outboxPoller.js";
 import { connectMongoose, disconnectMongoose } from "./lib/mongoose.js";
 import { disconnectRedis, redis } from "./lib/redis.js";
+import { sweepStaleUploads } from "./middlewares/uploadImages.js";
 import logger from "./utils/logger.js";
 
 let server: Server;
@@ -12,6 +13,7 @@ const port = config.port;
 
 async function main(): Promise<void> {
   try {
+    sweepStaleUploads();
     await connectMongoose();
 
     if (redis) {

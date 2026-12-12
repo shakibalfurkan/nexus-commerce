@@ -2,6 +2,7 @@ import { connectMongoose, disconnectMongoose } from "../lib/mongoose.js";
 import logger from "../utils/logger.js";
 import "../modules/shop/shop.model.js";
 import "../modules/category/category.model.js";
+import "../modules/product/product.model.js";
 import "../events/outboxEvent.model.js";
 import mongoose from "mongoose";
 

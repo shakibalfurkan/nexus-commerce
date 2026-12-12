@@ -66,7 +66,7 @@ export const ShopValidation = {
   listPublicQuerySchema: z.object({
     query: z.object({
       cursor: z.string().max(2048).optional(),
-      limit: z.coerce.number().int().min(1).max(50).default(20),
+      limit: z.coerce.number().int().min(1).default(20).transform((v) => Math.min(v, 50)),
       q: z.string().trim().max(100).optional(),
     }),
   }),
@@ -74,7 +74,7 @@ export const ShopValidation = {
   listAdminQuerySchema: z.object({
     query: z.object({
       cursor: z.string().max(2048).optional(),
-      limit: z.coerce.number().int().min(1).max(50).default(20),
+      limit: z.coerce.number().int().min(1).default(20).transform((v) => Math.min(v, 50)),
       status: z.enum(SHOP_STATUSES).optional(),
     }),
   }),
