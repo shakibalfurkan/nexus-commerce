@@ -2,6 +2,7 @@ import { createServer, type Server } from "http";
 import { createApp } from "./app.js";
 import config from "./config/index.js";
 import { eventBus } from "./events/eventBus.js";
+import { startCatalogEventConsumer } from "./events/domainEventConsumer.js";
 import { startOutboxPoller, stopOutboxPoller } from "./events/outboxPoller.js";
 import { connectMongoose, disconnectMongoose } from "./lib/mongoose.js";
 import { disconnectRedis, redis } from "./lib/redis.js";
@@ -32,7 +33,7 @@ async function main(): Promise<void> {
       await eventBus.connect();
       logger.info("Kafka producer connected successfully.");
       await startOutboxPoller();
-      // Domain-event consumer starts in Phase 5 (events/domainEventConsumer).
+      await startCatalogEventConsumer();
     } else {
       logger.warn(
         "Kafka credentials not configured — event publishing and outbox poller disabled.",

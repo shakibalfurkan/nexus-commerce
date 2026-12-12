@@ -5,6 +5,7 @@ import "../modules/category/category.model.js";
 import "../modules/product/product.model.js";
 import "../modules/review/review.model.js";
 import "../events/outboxEvent.model.js";
+import "../events/processedEvent.model.js";
 import mongoose from "mongoose";
 
 /**
