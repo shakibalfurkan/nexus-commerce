@@ -72,3 +72,54 @@ token-bearing responses. Everything below remains intentionally out of scope.
   the runtime config never reads it.
 - `revokeAllRefreshTokens` uses `SCAN` + `DEL` across a user's families. Fine at
   current scale; revisit if a credential can hold very many families.
+
+## catalog-service deferred items (2026-12-12, see docs/plans/catalog-service.md)
+
+- **Idempotency-Key on creates.** `POST /sellers/products` and
+  `POST /sellers/shop` are not retry-safe beyond unique constraints (an
+  auto-slugged product retry creates a second product with a `-2` slug).
+  Consider Redis `catalog:idem:<key>` (24h TTL) on those two POSTs.
+- **Facet counts.** Storefront filter UI needs per-attribute-value counts.
+  Add `GET /products/facets` aggregation (respecting the same filters,
+  excluding the faceted attribute itself from its own count).
+- **Atlas Search + autocomplete.** Current `$text` search is title/description
+  only, no typo tolerance or prefix suggestions. Revisit when M0 limits allow.
+- **Category tree endpoint.** `GET /categories` is flat; dashboards/storefront
+  build trees client-side. Add `?tree=true` construction in the service if
+  nesting deepens.
+- **Verified-purchase reviews.** Order-service could emit an event the catalog
+  consumes to flag reviews (`userId`+`productId` match) as verified purchases.
+  Needs the review-helpful/report design at the same time.
+- **Public cache headers.** Public GETs send no `Cache-Control`/`ETag`.
+  Visibility flips (suspend) make naive caching risky; decide s-maxage
+  values with the storefront team first.
+- **Identity seller-lifecycle producers.** catalog-service ships a dormant,
+  version-guarded handler for `seller.approved|suspended|reinstated`
+  (contract in `packages/event-contracts/src/events/sellerEvents.ts`).
+  identity-service has no seller approval state today; emitting these events
+  (per-seller monotonic `version`) is future identity work.
+- **Gateway-signed internal routing.** The gateway remains a blind proxy
+  (`middlewares/proxy.ts`), so `/catalog-service/internal/...` is reachable
+  externally and relies solely on HMAC. Sign or strip internal prefixes at
+  the gateway when the boundary gets its dedicated pass.
+- **Mongo outbox adapter graduation.** If a second Mongo service appears,
+  move `mongoOutboxAdapter`'s delegate into `packages/kafka` (2+ consumer
+  rule, ADR 0010).
+- **Metrics + seed script.** No Prometheus endpoint yet (logs/outbox/DLQ are
+  the only signals). A guarded (`NODE_ENV≠production`) dev seed for
+  categories/demo shop would speed frontend work.
+
+## Latent issues noticed while building catalog-service (not fixed there)
+
+- identity-service `validateRequest` parses but discards transformed values,
+  and its sanitize middleware mutates `req.query` (a read-only getter in
+  Express 5), so query sanitization silently does nothing. catalog-service
+  writes parsed values back (`req.validatedQuery`); identity should adopt
+  the same fix.
+- identity-service `verifyInternalCall` accepts future timestamps (only
+  stale ones fail). catalog-service uses an absolute window.
+- All services' `start` scripts run `node dist/*.js`, but `@nexus/*`
+  workspace packages export `./src/index.ts`, which plain Node cannot
+  resolve (`.js` specifiers → `.ts` files). Services currently only boot
+  under `tsx` in practice; fix by pointing package exports at `dist/` or
+  bundling at deploy time.

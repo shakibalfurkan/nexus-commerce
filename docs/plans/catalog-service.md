@@ -155,4 +155,25 @@ remove gateway proxy; schema additions are additive.
 
 ## Deviations from this plan
 
-_(filled in at the end of the build)_
+- **Image upload implemented** (D9): `TODO.md` lists uploads as out of scope,
+  but the maintainer directed Multer → Cloudinary → temp-delete as the
+  product-image mechanism, so it shipped in Phase 3 instead of backlog.
+- **`validateRequest` writes parsed values back** (`req.validatedQuery` for
+  query, since Express 5 `req.query` is read-only) rather than copying
+  identity-service's parse-and-discard behaviour.
+- **`verifyInternalCall` uses an absolute timestamp window** (future
+  timestamps rejected), fixing identity-service's stale-only check.
+- **Prerequisite fixes shipped in Phase 0:** shared poller publishes the
+  canonical envelope (D2), notification ACK-skips unknown event types (D3),
+  envelope `aggregateId` widened to string (D4).
+- **Approved §8 additions shipped:** `GET /shops`, admin lists + moderation
+  queue, `GET /customers/reviews/:productId`, `user.deleted/restored`
+  consumer, admin `actorId` logging.
+- **Test DB:** suites default to a single-node in-memory replSet but accept
+  `CATALOG_TEST_MONGODB_URI` for environments where the memory-server
+  binary cannot load OpenSSL (verified against a local replSet container).
+- **Category delete product-guard** landed with the product module
+  (Phase 3), not Phase 2 as sequenced above.
+- Dockerfile uses `turbo prune` (required for `workspace:*` deps); building
+  it needs a Docker daemon + monorepo-root context — not exercised in the
+  build environment (no daemon; verified via tsx boot + full test suite).
