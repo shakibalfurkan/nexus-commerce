@@ -1,10 +1,14 @@
 import { Router } from "express";
+import { ShopRoutes } from "../modules/shop/shop.route.js";
+import { CategoryRoutes } from "../modules/category/category.route.js";
 
-/**
- * Module routers mount here as they land (identity pattern). Each module's
- * route file owns ALL of its surfaces (public/sellers/customers/admins) so
- * the role decision stays visible in one place per module.
- */
 const globalRouter: Router = Router();
+
+const moduleRoutes = [
+  { path: "/", route: ShopRoutes },
+  { path: "/", route: CategoryRoutes },
+];
+
+moduleRoutes.forEach((route) => globalRouter.use(route.path, route.route));
 
 export default globalRouter;
