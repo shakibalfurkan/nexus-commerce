@@ -24,6 +24,8 @@ const config = {
 
   identity_service_url: process.env.IDENTITY_SERVICE_URL || "",
 
+  catalog_service_url: process.env.CATALOG_SERVICE_URL || "",
+
   allowed_origins:
     process.env.ALLOWED_ORIGINS?.split(",").map((origin) => origin.trim()) ??
     [],
