@@ -324,7 +324,14 @@ export class OutboxPoller {
         await this.deps.publish({
           topic,
           key: event.id,
-          value: event.payload,
+          // Canonical wire envelope (packages/event-contracts): the row's
+          // payload column holds only the inner payload, so the full
+          // envelope is reconstructed here from the row columns.
+          value: {
+            eventType: event.eventType,
+            aggregateId: event.aggregateId,
+            payload: event.payload,
+          },
           ...(event.traceparent !== null && event.traceparent !== undefined
             ? { traceparent: event.traceparent }
             : {}),

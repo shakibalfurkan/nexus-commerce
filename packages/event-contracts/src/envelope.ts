@@ -20,7 +20,10 @@ import { z } from "zod";
 
 export const DomainEventEnvelopeSchema = z.object({
   eventType: z.string(),
-  aggregateId: z.uuid(),
+  // String, not uuid: identity aggregates are UUIDs, but catalog-service
+  // aggregates are Mongo ObjectIds (24-hex). Per-event payload schemas keep
+  // enforcing uuid for cross-service user/seller ids where they belong.
+  aggregateId: z.string().min(1),
   payload: z.unknown(),
 });
 

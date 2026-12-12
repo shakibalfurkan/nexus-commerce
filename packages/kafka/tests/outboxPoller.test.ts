@@ -96,6 +96,13 @@ describe("OutboxPoller", () => {
 
     expect(published).toHaveLength(1);
     expect(published[0]!.topic).toBe(KafkaTopics.DOMAIN_EVENTS);
+    // Wire value is the canonical envelope reconstructed from row columns,
+    // with the inner payload nested under `payload`.
+    expect(published[0]!.value).toEqual({
+      eventType: "user.registered",
+      aggregateId: "agg-1",
+      payload: { eventType: "user.registered", aggregateId: "agg-1" },
+    });
     expect(rows[0]!.status).toBe("COMPLETED");
     expect(rows[0]!.lockedBy).toBeNull();
     await poller.stop();
