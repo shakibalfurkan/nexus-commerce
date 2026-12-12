@@ -4,9 +4,36 @@ import { parseKafkaMessage } from "../types/kafkaMessageTypes.js";
 import { routePoisonMessage } from "../services/dlq.js";
 import type { NotificationService } from "../services/notificationService.js";
 import { eventBus } from "./eventBus.js";
+import { domainEventRegistry } from "./domainEventSchemas.js";
 import logger from "../utils/logger.js";
 
 const CONSUMER_GROUP_ID = "notification-service-domain-event";
+
+/**
+ * Peek the `eventType` of a message that failed schema validation. Returns
+ * the type only when the value is well-formed JSON carrying a string
+ * `eventType` this service does not handle anywhere (e.g. catalog-service's
+ * `product.created` on the shared topic). Such events are not poison — they
+ * belong to other consumers — so they are ACK-skipped instead of DLQ'd.
+ */
+function peekUnhandledEventType(rawValue: string | null): string | null {
+  if (!rawValue) return null;
+  try {
+    const parsed: unknown = JSON.parse(rawValue);
+    if (
+      parsed !== null &&
+      typeof parsed === "object" &&
+      "eventType" in parsed &&
+      typeof parsed.eventType === "string" &&
+      !(parsed.eventType in domainEventRegistry)
+    ) {
+      return parsed.eventType;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 /**
  * Handles one raw domain-event message.
@@ -19,7 +46,9 @@ const CONSUMER_GROUP_ID = "notification-service-domain-event";
  * Failure semantics (unchanged from the previous hand-rolled consumer):
  *   - parse/schema failure → `routePoisonMessage` then RETURN (ACK). Never
  *     re-thrown: the payload is permanently malformed, so redelivery would
- *     loop forever.
+ *     loop forever. Exception: a well-formed event whose `eventType` this
+ *     service does not handle at all is ACK-skipped (another consumer owns
+ *     it on the shared topic) instead of being DLQ'd as poison.
  *   - processing failure before a NotificationLog row exists → re-thrown so
  *     KafkaJS redelivers (at-least-once).
  *   - processing failure after the log row exists → already handled inside
@@ -36,6 +65,17 @@ export async function handleDomainEventMessage(
   try {
     parsed = parseKafkaMessage(rawValue, headers);
   } catch (error) {
+    const unhandledType = peekUnhandledEventType(rawValue);
+    if (unhandledType) {
+      logger.info("Skipping domain event not handled by this service", {
+        topic,
+        partition,
+        offset,
+        eventType: unhandledType,
+      });
+      return;
+    }
+
     const errorMsg = error instanceof Error ? error.message : String(error);
     const traceparent = context.traceparent;
     const correlationId = headers.correlationid ?? headers["correlation-id"];
