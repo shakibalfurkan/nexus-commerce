@@ -8,17 +8,22 @@ import morgan from "morgan";
 import compression from "compression";
 
 import { setupSecurityMiddleware } from "./middlewares/security.js";
-import { requestIdMiddleware } from "./middlewares/requestId.js";
 import config from "./config/index.js";
 import { createLogger, createMorganStream } from "@nexus/logger";
 import { circuitBreakerMiddleware } from "./middlewares/circuitBreaker.js";
-import notFoundHandler from "./middlewares/notFound.js";
 import globalErrorHandler from "./middlewares/globalErrorHandler.js";
 import { corsMiddleware } from "./middlewares/cors.js";
 import { globalLimiter } from "./middlewares/rateLimiter.js";
 import { registerProxies } from "./middlewares/proxy.js";
 import { requestTimeout } from "./middlewares/requestTimeout.js";
 import { formatUptime } from "@nexus/shared-utils";
+import {
+  createNotFoundHandler,
+  requestIdMiddleware,
+} from "@nexus/service-kit";
+import logger from "./utils/logger.js";
+
+const notFoundHandler = createNotFoundHandler(logger);
 
 function createApp(): Application {
   const logger = createLogger({

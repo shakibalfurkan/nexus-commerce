@@ -34,7 +34,8 @@
     "@nexus/logger": "workspace:*",
     "@nexus/config": "workspace:*",
     "@nexus/redis": "workspace:*",
-    "@nexus/shared-types": "workspace:*"
+    "@nexus/shared-types": "workspace:*",
+    "@nexus/service-kit": "workspace:*"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",

@@ -48,9 +48,7 @@ test("gateway pipes the raw Stripe webhook body and blocks internal paths", asyn
   process.env.CATALOG_SERVICE_URL = "http://127.0.0.1:1";
   process.env.ORDER_SERVICE_URL = `http://127.0.0.1:${targetPort}`;
   const { registerProxies } = await import("../src/middlewares/proxy.js");
-  const { requestIdMiddleware } = await import(
-    "../src/middlewares/requestId.js"
-  );
+  const { requestIdMiddleware } = await import("@nexus/service-kit");
 
   const app = express();
   app.use(requestIdMiddleware);
