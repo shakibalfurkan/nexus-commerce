@@ -1,10 +1,9 @@
 import { z } from "zod";
 import { ServiceUnavailableError } from "@nexus/errors";
 import config from "../config/index.js";
-import { hmacSha256Hex } from "../utils/crypto.js";
+import { hmacSha256Hex, retryWithBackoff } from "@nexus/service-kit";
 import logger from "../utils/logger.js";
 import { CircuitBreaker } from "../resilience/circuitBreaker.js";
-import { retryWithBackoff } from "../resilience/retry.js";
 
 /**
  * Signed client for identity-service's internal account-status endpoint.
@@ -61,13 +60,6 @@ class IdentityResponseError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "IdentityResponseError";
-  }
-}
-
-class IdentityNotFoundError extends Error {
-  constructor() {
-    super("Identity account not found");
-    this.name = "IdentityNotFoundError";
   }
 }
 
@@ -164,9 +156,6 @@ async function getAccountStatus(
       }),
     );
   } catch (error) {
-    if (error instanceof IdentityNotFoundError) {
-      return null;
-    }
     logger.error("Identity account-status lookup failed — failing closed", {
       userId,
       error: error instanceof Error ? error.message : String(error),

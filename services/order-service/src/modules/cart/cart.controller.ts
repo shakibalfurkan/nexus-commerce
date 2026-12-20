@@ -1,6 +1,5 @@
 import type { Request, Response } from "express";
-import catchAsync from "../../utils/catchAsync.js";
-import sendResponse from "../../utils/sendResponse.js";
+import { catchAsync, sendResponse } from "@nexus/service-kit";
 import { CartService } from "./cart.service.js";
 
 const getCart = catchAsync(async (req: Request, res: Response) => {

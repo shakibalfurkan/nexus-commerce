@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { authenticate, requireRole } from "../../middlewares/auth.js";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
-import validateRequest from "../../middlewares/validateRequest.js";
+import { validateRequest } from "@nexus/service-kit";
 import { InventoryController } from "./inventory.controller.js";
 import { InventoryValidation } from "./inventory.validation.js";
 

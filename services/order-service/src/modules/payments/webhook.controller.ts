@@ -1,6 +1,5 @@
 import type { Request, Response } from "express";
-import catchAsync from "../../utils/catchAsync.js";
-import sendResponse from "../../utils/sendResponse.js";
+import { catchAsync, sendResponse } from "@nexus/service-kit";
 import { WebhookService } from "./webhook.service.js";
 
 const headerValue = (value: string | string[] | undefined): string | undefined =>
@@ -8,11 +7,7 @@ const headerValue = (value: string | string[] | undefined): string | undefined =
 
 const handleStripeWebhook = catchAsync(
   async (req: Request, res: Response) => {
-    const payload = Buffer.isBuffer(req.body)
-      ? req.body
-      : Buffer.isBuffer(req.rawBody)
-        ? req.rawBody
-        : undefined;
+    const payload = Buffer.isBuffer(req.body) ? req.body : undefined;
     const signature = headerValue(req.headers["stripe-signature"]);
 
     const result = await WebhookService.handleWebhook(payload, signature);

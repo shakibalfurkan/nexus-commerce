@@ -205,7 +205,7 @@ describe("checkout validation rules", () => {
   });
 
   it("replays a stored idempotent response before calling identity/catalog", async () => {
-    const { hashRequestPayload } = await import("../src/utils/crypto.js");
+    const { hashRequestPayload } = await import("../src/utils/requestHash.js");
     mocks.findIdempotency.mockResolvedValue({
       requestHash: hashRequestPayload({}),
       statusCode: 201,
@@ -221,7 +221,7 @@ describe("checkout validation rules", () => {
   });
 
   it("rejects an idempotency key reused with a different request body", async () => {
-    const { hashRequestPayload } = await import("../src/utils/crypto.js");
+    const { hashRequestPayload } = await import("../src/utils/requestHash.js");
     mocks.findIdempotency.mockResolvedValue({
       requestHash: hashRequestPayload({ different: true }),
       statusCode: 201,

@@ -1,10 +1,9 @@
 import { z } from "zod";
 import { BadRequestError, ServiceUnavailableError } from "@nexus/errors";
 import config from "../config/index.js";
-import { hmacSha256Hex } from "../utils/crypto.js";
+import { hmacSha256Hex, retryWithBackoff } from "@nexus/service-kit";
 import logger from "../utils/logger.js";
 import { CircuitBreaker } from "../resilience/circuitBreaker.js";
-import { retryWithBackoff } from "../resilience/retry.js";
 
 /**
  * Signed client for catalog-service's internal product-snapshot batch.

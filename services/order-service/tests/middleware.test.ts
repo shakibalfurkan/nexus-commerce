@@ -66,7 +66,7 @@ describe("order-service auth middleware", () => {
         res,
         vi.fn(),
       ),
-    ).toThrow(ForbiddenError);
+    ).toThrow(UnauthorizedError);
     expect(() =>
       authenticate(
         fakeReq({

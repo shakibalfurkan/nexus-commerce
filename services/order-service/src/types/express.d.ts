@@ -1,4 +1,4 @@
-import type { UserRole } from "../utils/token/tokenTypes.js";
+import type { UserRole } from "@nexus/service-kit";
 
 type TUser = {
   id: string;
@@ -15,7 +15,6 @@ declare global {
       user?: TUser;
       requestId: string;
       validatedQuery?: TValidatedQuery;
-      rawBody?: Buffer;
       idempotencyKey?: string;
     }
   }

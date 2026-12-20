@@ -1,20 +1,4 @@
-import crypto from "crypto";
-
-/** Shared HMAC/SHA-256 helpers for signed internal calls and fingerprints. */
-export function hashSha256Hex(value: string): string {
-  return crypto.createHash("sha256").update(value).digest("hex");
-}
-
-export function hmacSha256Hex(value: string, secret: string): string {
-  return crypto.createHmac("sha256", secret).update(value).digest("hex");
-}
-
-/** Constant-time comparison of two hex-encoded digests. */
-export function safeEqualHex(a: string, b: string): boolean {
-  const aBuf = Buffer.from(a, "hex");
-  const bBuf = Buffer.from(b, "hex");
-  return aBuf.length === bBuf.length && crypto.timingSafeEqual(aBuf, bBuf);
-}
+import { hashSha256Hex } from "@nexus/service-kit";
 
 /** Deterministic JSON hash for idempotency request-body comparison. */
 export function hashRequestPayload(value: unknown): string {

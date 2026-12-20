@@ -1,6 +1,5 @@
 import type { Request, Response } from "express";
-import catchAsync from "../../utils/catchAsync.js";
-import sendResponse from "../../utils/sendResponse.js";
+import { catchAsync, sendResponse } from "@nexus/service-kit";
 import type { PaymentIntentResponseDTO } from "../payments/payment.dto.js";
 import { OrderService, type ServiceResponse } from "./order.service.js";
 import type { OrderDTO, AdminOrderDTO, SellerOrderDTOView } from "./order.dto.js";
