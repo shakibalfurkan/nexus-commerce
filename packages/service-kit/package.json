@@ -1,0 +1,31 @@
+{
+  "name": "@nexus/service-kit",
+  "version": "0.0.0",
+  "description": "Shared Express helpers and service-to-service security primitives for Nexus backend services",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc",
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@nexus/errors": "workspace:*",
+    "@nexus/shared-types": "workspace:*",
+    "jsonwebtoken": "^9.0.3",
+    "zod": "^4.3.5"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.1.2",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}
