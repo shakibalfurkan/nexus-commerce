@@ -36,6 +36,7 @@ const envSchema = zod.object({
   JWT_ISSUER: zod.string().default("nexus-identity"),
   JWT_AUDIENCE: zod.string().default("nexus-clients"),
   INTERNAL_SERVICE_SECRET: zod.string().min(1),
+  IDENTITY_SERVICE_URL: optionalString,
   CLOUDINARY_CLOUD_NAME: optionalString,
   CLOUDINARY_API_KEY: optionalString,
   CLOUDINARY_API_SECRET: optionalString,
@@ -64,6 +65,7 @@ const config = {
     audience: env.JWT_AUDIENCE,
   },
   internal_service_secret: env.INTERNAL_SERVICE_SECRET,
+  identity_service_url: env.IDENTITY_SERVICE_URL,
   outbox: { sweep_interval_ms: env.OUTBOX_SWEEP_INTERVAL_MS },
   cloudinary: {
     cloud_name: env.CLOUDINARY_CLOUD_NAME,

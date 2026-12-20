@@ -53,14 +53,6 @@ router.patch(
   ShopController.updateOwnSettings,
 );
 
-router.patch(
-  "/sellers/shop/status",
-  authenticate,
-  requireRole("SELLER"),
-  validateRequest(ShopValidation.sellerStatusSchema),
-  ShopController.setOwnShopStatus,
-);
-
 router.post(
   "/sellers/shop/logo",
   authenticate,

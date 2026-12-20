@@ -26,11 +26,6 @@ const updateOwnSettings = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: 200, success: true, message: "Shop settings updated", data: result });
 });
 
-const setOwnShopStatus = catchAsync(async (req: Request, res: Response) => {
-  const result = await ShopService.setOwnShopStatus(req.user!.id, req.body.status);
-  sendResponse(res, { statusCode: 200, success: true, message: "Shop status updated", data: result });
-});
-
 const getPublicShop = catchAsync(async (req: Request, res: Response) => {
   const result = await ShopService.getPublicShop(req.params.slug as string);
   sendResponse(res, { statusCode: 200, success: true, message: "Shop retrieved", data: result });
@@ -72,7 +67,10 @@ const adminListShops = catchAsync(async (req: Request, res: Response) => {
 const adminSetShopStatus = catchAsync(async (req: Request, res: Response) => {
   const result = await ShopService.adminSetShopStatus(
     req.params.id as string,
-    req.body.status,
+    {
+      status: req.body.status,
+      ...(req.body.reason !== undefined ? { reason: req.body.reason } : {}),
+    },
     req.user!.id,
   );
   sendResponse(res, { statusCode: 200, success: true, message: "Shop status updated", data: result });
@@ -91,7 +89,6 @@ export const ShopController = {
   getOwnShop,
   updateOwnShop,
   updateOwnSettings,
-  setOwnShopStatus,
   getPublicShop,
   listPublicShops,
   adminListShops,

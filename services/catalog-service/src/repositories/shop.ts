@@ -28,6 +28,8 @@ export async function createShop(
         logoUrl: data.logoUrl ?? null,
         bannerUrl: data.bannerUrl ?? null,
         settings: data.settings ?? {},
+        status: "PENDING",
+        accountHidden: false,
       },
     ],
     { session },
@@ -119,7 +121,10 @@ export async function listPublic(params: {
   limit: number;
   q?: string;
 }): Promise<CursorPaginationResult<ShopDocument>> {
-  const where: Record<string, unknown> = { status: "ACTIVE" };
+  const where: Record<string, unknown> = {
+    status: "ACTIVE",
+    accountHidden: { $ne: true },
+  };
   if (params.q) {
     const rx = new RegExp(params.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     where.name = rx;

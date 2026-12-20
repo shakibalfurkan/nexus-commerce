@@ -1,6 +1,11 @@
 import type { ShopDocument } from "./shop.model.js";
 
-export const SHOP_STATUSES = ["DRAFT", "ACTIVE", "SUSPENDED"] as const;
+export const SHOP_STATUSES = [
+  "PENDING",
+  "ACTIVE",
+  "REJECTED",
+  "SUSPENDED",
+] as const;
 export type ShopStatus = (typeof SHOP_STATUSES)[number];
 
 export interface ShopSettings {
@@ -18,6 +23,10 @@ export interface ShopDTO {
   logo: string | null;
   banner: string | null;
   status: ShopStatus;
+  statusReason: string | null;
+  statusReviewedBy: string | null;
+  statusReviewedAt: string | null;
+  accountHidden: boolean;
   settings: ShopSettings;
   ratingAvg: number;
   ratingCount: number;
@@ -25,7 +34,6 @@ export interface ShopDTO {
   updatedAt: string;
 }
 
-/** Public DTO omits ownerId/settings contact details stay shop-public by design. */
 export function toShopDTO(shop: ShopDocument): ShopDTO {
   return {
     id: String(shop._id),
@@ -36,6 +44,10 @@ export function toShopDTO(shop: ShopDocument): ShopDTO {
     logo: shop.logoUrl ?? null,
     banner: shop.bannerUrl ?? null,
     status: shop.status,
+    statusReason: shop.statusReason ?? null,
+    statusReviewedBy: shop.statusReviewedBy ?? null,
+    statusReviewedAt: shop.statusReviewedAt?.toISOString() ?? null,
+    accountHidden: shop.accountHidden === true,
     settings: {
       ...(shop.settings?.supportEmail ? { supportEmail: shop.settings.supportEmail } : {}),
       ...(shop.settings?.returnPolicy ? { returnPolicy: shop.settings.returnPolicy } : {}),

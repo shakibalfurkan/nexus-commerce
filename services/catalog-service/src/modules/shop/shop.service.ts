@@ -15,6 +15,7 @@ import * as ShopRepository from "../../repositories/shop.js";
 import { writeCatalogOutboxEvent } from "../../events/mongoOutboxAdapter.js";
 import { triggerOutbox } from "../../events/outboxPoller.js";
 import { withMongoTransaction } from "../../lib/mongoose.js";
+import { IdentityClient } from "../../lib/identityClient.js";
 import logger from "../../utils/logger.js";
 import { isReservedSlug, slugCandidate, slugify } from "../../utils/slug.js";
 import type { ShopDocument } from "./shop.model.js";
@@ -65,7 +66,33 @@ async function resolveCreateSlug(input: CreateShopInput): Promise<{ slug: string
   throw new ConflictError("Could not generate a unique shop slug", "slug");
 }
 
+/**
+ * Fresh account-state gate before a seller can open a shop. The identity
+ * check is a signed internal call (never a JWT claim) and fails closed: an
+ * identity outage rejects shop creation with 503 rather than assuming the
+ * account is verified. The account's default shipping address comes back in
+ * the same response for order-service checkout.
+ */
+async function assertAccountCanCreateShop(ownerId: string): Promise<void> {
+  const status = await IdentityClient.getAccountStatus(ownerId);
+
+  if (!status.emailVerifiedAt) {
+    throw new ForbiddenError(
+      "Verify your email address before creating a shop",
+      "EMAIL_NOT_VERIFIED",
+    );
+  }
+  if (status.deletedAt) {
+    throw new ForbiddenError("Account has been deleted", "ACCOUNT_DELETED");
+  }
+  if (status.suspendedAt) {
+    throw new ForbiddenError("Account is suspended", "ACCOUNT_SUSPENDED");
+  }
+}
+
 async function createShop(ownerId: string, input: CreateShopInput): Promise<ShopDTO> {
+  await assertAccountCanCreateShop(ownerId);
+
   if (await ShopRepository.existsByOwnerId(ownerId)) {
     throw new ConflictError("Seller already has a shop", "ownerId");
   }
@@ -108,7 +135,7 @@ async function getOwnShop(ownerId: string): Promise<ShopDTO> {
 
 async function getPublicShop(slug: string): Promise<ShopDTO> {
   const shop = await ShopRepository.findBySlug(slug);
-  if (!shop || shop.status !== "ACTIVE") {
+  if (!shop || shop.status !== "ACTIVE" || shop.accountHidden) {
     throw new NotFoundError("Shop not found", "slug");
   }
   return toShopDTO(shop);
@@ -170,28 +197,6 @@ async function updateOwnSettings(ownerId: string, settings: Partial<ShopSettings
   return toShopDTO(updated);
 }
 
-async function setOwnShopStatus(ownerId: string, status: "ACTIVE" | "DRAFT"): Promise<ShopDTO> {
-  const shop = await requireOwnShop(ownerId);
-  if (shop.status === "SUSPENDED") {
-    throw new ForbiddenError("Shop is suspended by an administrator");
-  }
-  if (shop.status === status) return toShopDTO(shop);
-
-  const updated = await withMongoTransaction(async (session) => {
-    const next = await ShopRepository.updateShop(shop._id, { status }, session);
-    if (!next) throw new NotFoundError("Shop not found", "shop");
-    const ev = shopEventPayload(next, CatalogDomainEventTypes.SHOP_UPDATED);
-    await writeCatalogOutboxEvent(session, {
-      eventType: ev.eventType,
-      aggregateId: ev.aggregateId,
-      payload: ev.payload,
-    });
-    return next;
-  });
-  triggerOutbox();
-  return toShopDTO(updated);
-}
-
 async function adminListShops(params: {
   cursor?: string;
   limit: number;
@@ -203,18 +208,38 @@ async function adminListShops(params: {
 
 async function adminSetShopStatus(
   shopId: string,
-  status: "ACTIVE" | "SUSPENDED",
+  input: { status: "ACTIVE" | "REJECTED" | "SUSPENDED"; reason?: string },
   actorId: string,
 ): Promise<ShopDTO> {
   const shop = await ShopRepository.findById(shopId);
   if (!shop) throw new NotFoundError("Shop not found", "id");
-  if (shop.status === status) return toShopDTO(shop);
-  if (status === "ACTIVE" && shop.status === "DRAFT") {
-    // Admin activation of a draft is allowed; seller publish uses own route.
+
+  const reason = input.reason?.trim() ?? "";
+  if ((input.status === "REJECTED" || input.status === "SUSPENDED") && !reason) {
+    throw new BadRequestError(
+      `A reason is required to mark a shop ${input.status}`,
+      "reason",
+    );
   }
 
+  if (
+    shop.status === input.status &&
+    (shop.statusReason ?? null) ===
+      (input.status === "ACTIVE" ? null : reason || null)
+  ) {
+    return toShopDTO(shop);
+  }
+
+  const reviewedAt = new Date();
+  const set: Record<string, unknown> = {
+    status: input.status,
+    statusReason: input.status === "ACTIVE" ? null : reason,
+    statusReviewedBy: actorId,
+    statusReviewedAt: reviewedAt,
+  };
+
   const updated = await withMongoTransaction(async (session) => {
-    const next = await ShopRepository.updateShop(shop._id, { status }, session);
+    const next = await ShopRepository.updateShop(shop._id, set, session);
     if (!next) throw new NotFoundError("Shop not found", "id");
     const ev = shopEventPayload(next, CatalogDomainEventTypes.SHOP_UPDATED);
     await writeCatalogOutboxEvent(session, {
@@ -225,7 +250,11 @@ async function adminSetShopStatus(
     return next;
   });
   triggerOutbox();
-  logger.info("Admin changed shop status", { actorId, shopId, status });
+  logger.info("Admin changed shop status", {
+    actorId,
+    shopId,
+    status: input.status,
+  });
   return toShopDTO(updated);
 }
 
@@ -286,7 +315,6 @@ export const ShopService = {
   listPublicShops,
   updateOwnShop,
   updateOwnSettings,
-  setOwnShopStatus,
   adminListShops,
   adminSetShopStatus,
   requireOwnShop,

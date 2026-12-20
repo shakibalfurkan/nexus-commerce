@@ -18,6 +18,26 @@ const settingsSchema = z
   })
   .strict();
 
+/** Admin moderation outcome; REJECTED/SUSPENDED require a reason. */
+const adminStatusBodySchema = z
+  .object({
+    status: z.enum(["ACTIVE", "REJECTED", "SUSPENDED"]),
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (
+      (value.status === "REJECTED" || value.status === "SUSPENDED") &&
+      !value.reason
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["reason"],
+        message: `A reason is required to mark a shop ${value.status}`,
+      });
+    }
+  });
+
 export const ShopValidation = {
   createShopSchema: z.object({
     body: z
@@ -50,12 +70,8 @@ export const ShopValidation = {
     body: z.object({ settings: settingsSchema.partial() }).strict(),
   }),
 
-  sellerStatusSchema: z.object({
-    body: z.object({ status: z.enum(["ACTIVE", "DRAFT"]) }).strict(),
-  }),
-
   adminStatusSchema: z.object({
-    body: z.object({ status: z.enum(["ACTIVE", "SUSPENDED"]) }).strict(),
+    body: adminStatusBodySchema,
     params: z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }),
   }),
 

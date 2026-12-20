@@ -15,6 +15,7 @@ export default defineConfig({
       JWT_ISSUER: "nexus-identity",
       JWT_AUDIENCE: "nexus-clients",
       INTERNAL_SERVICE_SECRET: "test-internal-secret",
+      IDENTITY_SERVICE_URL: "http://identity.test",
     },
     // Integration suites share one test database (clearDb per test), so
     // test files must not run concurrently against it.

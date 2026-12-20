@@ -12,12 +12,21 @@ export interface ShopDocument extends Document {
   logoPublicId: string | null;
   bannerPublicId: string | null;
   status: ShopStatus;
+  /** Admin-review metadata (reason required for REJECTED / SUSPENDED). */
+  statusReason: string | null;
+  statusReviewedBy: string | null;
+  statusReviewedAt: Date | null;
+  /**
+   * Set by identity account events (suspended/deleted). Kept separate from
+   * `status` so reinstating/restoring the account restores the exact admin
+   * moderation outcome instead of overwriting it.
+   */
+  accountHidden: boolean;
   settings: ShopSettings;
   ratingAvg: number;
   ratingCount: number;
   ratingSum: number;
   version: number;
-  sellerLifecycleVersion: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -34,10 +43,14 @@ const shopSchema = new Schema<ShopDocument>(
     bannerPublicId: { type: String, default: null },
     status: {
       type: String,
-      enum: ["DRAFT", "ACTIVE", "SUSPENDED"],
-      default: "DRAFT",
+      enum: ["PENDING", "ACTIVE", "REJECTED", "SUSPENDED"],
+      default: "PENDING",
       index: true,
     },
+    statusReason: { type: String, default: null, maxlength: 500 },
+    statusReviewedBy: { type: String, default: null },
+    statusReviewedAt: { type: Date, default: null },
+    accountHidden: { type: Boolean, default: false, index: true },
     settings: {
       type: new Schema(
         {
@@ -53,12 +66,11 @@ const shopSchema = new Schema<ShopDocument>(
     ratingCount: { type: Number, default: 0 },
     ratingSum: { type: Number, default: 0 },
     version: { type: Number, default: 1 },
-    sellerLifecycleVersion: { type: Number, default: 0 },
   },
   { timestamps: true, strict: true },
 );
 
-shopSchema.index({ status: 1, _id: -1 });
+shopSchema.index({ status: 1, accountHidden: 1, _id: -1 });
 
 export const ShopModel =
   (mongoose.models.Shop as mongoose.Model<ShopDocument> | undefined) ??
