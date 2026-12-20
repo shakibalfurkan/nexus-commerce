@@ -4,8 +4,9 @@ Formerly ClassyShop — never use old name in code/docs/commits.
 
 ## Stack & Shape
 
-2 frontends: Next.js customer storefront (SSR-first, SEO/perf-critical) and one
-React dashboard for sellers + admins (client-heavy, role-based routes).
+3 frontends: Next.js customer storefront (SSR-first, SEO/perf-critical), a
+seller dashboard, and an admin dashboard (both client-heavy SPAs, separate
+origins; admin never shares an origin or bundle with seller). See ADR 0012.
 Backend: Node/TS microservices, REST APIs —
 
 - `api-gateway`: only public entrypoint
@@ -122,12 +123,17 @@ duplicated per-service. See ADR 0009.
 ## Frontend
 
 Skeleton loading matching real content shape — never a generic spinner (spinners
-only for button-submit states). Storefront: SSR/server components by default,
-strong CWV, WCAG 2.2 AA. Dashboard: typed API client + React Query (no fetch in
-JSX); role-based routes for SELLER and ADMIN; seller isolation enforced
-server-side, never only in the UI. shadcn/ui lives only in `packages/ui`, never
-per-app. Motion is default everywhere; GSAP + ScrollTrigger reserved for
-storefront marketing/hero moments only.
+only for button-submit states). Three apps: storefront (`apps/web`), seller
+dashboard (`apps/seller`), admin dashboard (`apps/admin`) — admin never shares
+an origin or bundle with seller. Storefront: SSR/server components by default,
+strong CWV, WCAG 2.2 AA. Dashboards: typed API client + React Query (no fetch in
+JSX); seller/admin isolation enforced server-side, never only in the UI.
+Dashboards call the gateway through same-origin `/api/*` rewrites so each app
+owns its cookie jar; auth routes stay per surface (no customer/seller merge).
+Shared frontend packages start with `packages/ui` and `packages/api-client`
+only — add another only when duplication actually appears. shadcn/ui lives only
+in `packages/ui`, never per-app. Motion is default everywhere; GSAP +
+ScrollTrigger reserved for storefront marketing/hero moments only.
 
 ## Code Quality
 
