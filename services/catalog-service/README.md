@@ -27,15 +27,28 @@ in-memory single-node replSet (`mongodb-memory-server`); set
 | Surface | Routes |
 |---|---|
 | Public | `GET /shops`, `GET /shops/:slug`, `GET /categories`, `GET /products`, `GET /products/:slug`, `GET /products/:id/reviews` |
-| Sellers | `POST|GET /sellers/shop`, `PATCH /sellers/shop[/settings|/status]`, `POST /sellers/shop/logo`, `POST /sellers/shop/banner`, `POST|GET /sellers/products`, `GET|PATCH /sellers/products/:id`, `POST|DELETE /sellers/products/:id/images` |
+| Sellers | `POST|GET /sellers/shop`, `PATCH /sellers/shop`, `PATCH /sellers/shop/settings`, `POST /sellers/shop/logo`, `POST /sellers/shop/banner`, `POST|GET /sellers/products`, `GET|PATCH /sellers/products/:id`, `POST|DELETE /sellers/products/:id/images` |
 | Customers | `PUT /customers/products/:productId/review`, `GET /customers/reviews/:productId` |
 | Admins | categories CRUD under `/admins/categories`; `GET /admins/shops`, `PATCH /admins/shops/:id/status`; `GET /admins/products`, `PATCH /admins/products/:id/status`; `GET /admins/reviews`, `PATCH /admins/reviews/:id/status` |
 | Internal | `POST /internal/products/batch` (HMAC) |
 
 Auth: identity-service JWT (cookie or Bearer; role from the token's active
-role). Ownership always from the token subject. Internal signing:
-`HMAC-SHA256(secret, "POST:/api/v1/internal/products/batch:<unix-ms>:<JSON body>")`
-in `x-internal-signature` / `x-internal-timestamp` headers, 5-minute window.
+role). Ownership always from the token subject.
+
+Shop creation is gated by a fresh, signed identity-service call
+(`GET /api/v1/internal/users/:id/status`, `IDENTITY_SERVICE_URL`): unverified
+accounts get 403 `EMAIL_NOT_VERIFIED`, suspended/deleted accounts get 403
+`ACCOUNT_SUSPENDED` / `ACCOUNT_DELETED`, and identity timeouts, retries
+exhausted or an open circuit breaker fail closed with 503
+`IDENTITY_UNAVAILABLE`. New shops start `PENDING`; only admins moderate shop
+status (`ACTIVE`, `REJECTED`, `SUSPENDED` with a reason/reviewer); sellers
+cannot self-publish.
+
+Internal signing (`INTERNAL_SERVICE_SECRET`):
+`HMAC-SHA256(secret, "<METHOD>:<path>:<unix-ms>:<JSON body>")` in
+`x-internal-signature` / `x-internal-timestamp` headers, 5-minute absolute
+window (catalog's `POST /internal/products/batch` is HMAC-verified; the
+gateway blocks `/api/v1/internal/*` from public traffic).
 
 ## Image uploads
 
@@ -54,13 +67,16 @@ assignment via PATCH still works (`publicId` then null).
 
 Produced (`domain-events` topic, canonical envelope, per-aggregate
 monotonic `version`): `product.created|updated|archived`,
-`shop.created|updated`. Consumed: `user.deleted` (suspend shop),
-`user.restored` (shop → DRAFT), and contract-first dormant
-`seller.approved|suspended|reinstated` (no producer in identity yet).
-Consumers are idempotent (processed-events claim in the same transaction),
-version-guarded where applicable, and poison messages go to the DLQ topic.
-There is **no automatic redrive** — DEAD outbox rows and DLQ messages are
-handled manually via the identity-service admin DLQ UI.
+`shop.created|updated`. Consumed: `user.suspended` and `user.deleted` set
+`accountHidden: true` on the owner's shop; `user.reinstated` and
+`user.restored` clear it. `accountHidden` is kept separate from the admin
+moderation `status`, so unhiding restores the exact moderator-owned state
+(public shop reads require `status: ACTIVE` and `accountHidden != true`;
+product visibility joins the same shop check). Consumers are idempotent
+(processed-events claim in the same transaction), version-guarded where
+applicable, and poison messages go to the DLQ topic. There is **no automatic
+redrive** — DEAD outbox rows and DLQ messages are handled manually via the
+identity-service admin DLQ UI.
 
 ## Runbooks
 
