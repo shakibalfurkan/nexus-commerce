@@ -5,7 +5,7 @@ vi.mock("../src/config/index.js", () => ({
 }));
 
 import verifyInternalCall from "../src/middlewares/verifyInternalCall.js";
-import { hmacSha256Hex } from "../src/utils/crypto.js";
+import { hmacSha256Hex } from "@nexus/service-kit";
 
 const signatureFor = (
   method: string,

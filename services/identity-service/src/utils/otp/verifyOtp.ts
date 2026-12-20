@@ -1,6 +1,6 @@
 import { BadRequestError } from "@nexus/errors";
 import config from "../../config/index.js";
-import { hmacSha256Hex, safeEqualHex } from "../crypto.js";
+import { hmacSha256Hex, safeEqualHex } from "@nexus/service-kit";
 import {
   OtpPurpose,
   OTP_BLOCK_SECONDS,

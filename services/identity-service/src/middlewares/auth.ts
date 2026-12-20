@@ -1,56 +1,30 @@
-import type { NextFunction, Request, Response } from "express";
+import type {
+  NextFunction,
+  Request,
+  RequestHandler,
+  Response,
+} from "express";
 import config from "../config/index.js";
-import { ForbiddenError, UnauthorizedError } from "@nexus/errors";
-import verifyToken from "../utils/token/verifyToken.js";
-import { UserRoles } from "../generated/prisma/enums.js";
+import { UnauthorizedError } from "@nexus/errors";
+import {
+  createAuthMiddleware,
+  type IAuthMiddleware,
+} from "@nexus/service-kit";
 import { requireActiveAccount as loadActiveAccount } from "../modules/users/activeAccount.js";
 
-export function authenticate(
-  req: Request,
-  _res: Response,
-  next: NextFunction,
-): void {
-  const token =
-    req.cookies.accessToken || req.headers.authorization?.split(" ")[1];
-
-  if (!token) {
-    throw new UnauthorizedError("You are not authorized!");
-  }
-
-  const decoded = verifyToken(token, config.jwt.access_token_secret, "access");
-
-  if (!decoded.activeRole) {
-    throw new UnauthorizedError("Invalid access token");
-  }
-
-  req.user = {
-    id: decoded.id,
-    email: decoded.email,
-    role: decoded.activeRole,
-  };
-  next();
-}
+const auth = createAuthMiddleware({
+  accessTokenSecret: config.jwt.access_token_secret,
+  issuer: config.jwt.issuer,
+  audience: config.jwt.audience,
+});
 
 /**
- * Role gate for authenticated routes. Checks the session's active role (the
- * role the user signed in with on this surface), so a customer-app session can
- * never satisfy an admin-only route even for a dual-role account.
- *
- * Usage: `requireRole(UserRoles.SUPER_ADMIN)`
+ * Verifies identity-service access tokens (cookie or Bearer) and gates on the
+ * session's active role. Implementation lives in `@nexus/service-kit` so every
+ * service verifies tokens identically.
  */
-export function requireRole(...allowedRoles: UserRoles[]) {
-  return (req: Request, _res: Response, next: NextFunction): void => {
-    const activeRole = req.user?.role;
-
-    if (!activeRole || !allowedRoles.includes(activeRole)) {
-      throw new ForbiddenError(
-        "You do not have permission to perform this action",
-      );
-    }
-
-    next();
-  };
-}
+export const authenticate: RequestHandler = auth.authenticate;
+export const requireRole: IAuthMiddleware["requireRole"] = auth.requireRole;
 
 /**
  * Fresh account-state gate for authenticated endpoints where a live access

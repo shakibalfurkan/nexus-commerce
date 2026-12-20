@@ -8,15 +8,17 @@ import cookieParser from "cookie-parser";
 
 import config from "./config/index.js";
 import globalErrorHandler from "./middlewares/globalErrorHandler.js";
-import notFoundHandler from "./middlewares/notFound.js";
+import {
+  notFoundHandler,
+  requestIdMiddleware,
+  sanitizationMiddleware,
+} from "@nexus/service-kit";
 import helmet from "helmet";
 import morgan from "morgan";
 import { createMorganStream } from "@nexus/logger";
 import logger from "./utils/logger.js";
 import { formatUptime } from "@nexus/shared-utils";
 import globalRouter from "./routes/index.js";
-import { requestIdMiddleware } from "./middlewares/requestId.js";
-import { sanitizationMiddleware } from "./middlewares/sanitize.js";
 import { requireTrustedOrigin } from "./middlewares/requireTrustedOrigin.js";
 
 export function createApp(): Application {
@@ -55,8 +57,8 @@ export function createApp(): Application {
   app.use(requestIdMiddleware);
 
   app.use(express.json({ limit: "10mb" }));
-  app.use(sanitizationMiddleware);
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+  app.use(sanitizationMiddleware);
   app.use(cookieParser());
   app.use(requireTrustedOrigin);
 

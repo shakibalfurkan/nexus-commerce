@@ -9,7 +9,7 @@ import {
   ABSOLUTE_SESSION_TTL_SECONDS,
   REFRESH_TOKEN_TTL_SECONDS,
 } from "../constant/session.js";
-import { hashSha256Hex } from "../utils/crypto.js";
+import { hashSha256Hex } from "@nexus/service-kit";
 import { identityKeys } from "../utils/identityKeys.js";
 
 /**

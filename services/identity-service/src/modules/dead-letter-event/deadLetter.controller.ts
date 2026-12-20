@@ -4,8 +4,8 @@ import { KafkaTopics } from "@nexus/event-contracts";
 import * as repository from "./deadLetterEvent.repository.js";
 import { eventBus } from "../../events/eventBus.js";
 import logger from "../../utils/logger.js";
-import catchAsync from "../../utils/catchAsync.js";
-import sendResponse from "../../utils/sendResponse.js";
+import { catchAsync } from "@nexus/service-kit";
+import { sendResponse } from "@nexus/service-kit";
 import { parsePaginationParams } from "../../pagination/cursorPagination.js";
 
 /**

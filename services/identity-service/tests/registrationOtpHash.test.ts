@@ -125,7 +125,7 @@ vi.mock("../src/utils/handleLogin.js", () => ({
 import { UserRoles } from "../src/generated/prisma/enums.js";
 import { AuthService } from "../src/modules/auth/auth.service.js";
 import verifyOtp from "../src/utils/otp/verifyOtp.js";
-import { hmacSha256Hex } from "../src/utils/crypto.js";
+import { hmacSha256Hex } from "@nexus/service-kit";
 import { otpKeys } from "../src/utils/otp/otpKeys.js";
 import { OtpPurpose } from "../src/constant/otp.js";
 

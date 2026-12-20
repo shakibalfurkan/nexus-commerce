@@ -84,7 +84,10 @@ vi.mock("../src/utils/otp/trackOtpRequests.js", () => ({
 vi.mock("../src/utils/token/issueToken.js", () => ({
   issueAccessToken: issueTokenMock,
 }));
-vi.mock("../src/utils/token/verifyToken.js", () => ({ default: vi.fn() }));
+vi.mock("@nexus/service-kit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@nexus/service-kit")>();
+  return { ...actual, verifyToken: vi.fn() };
+});
 vi.mock("../src/repositories/refreshToken.js", () => refreshRepo);
 vi.mock("../src/repositories/auditLog.js", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("../src/repositories/user.js", () => userRepo);
@@ -106,7 +109,7 @@ import { AuthService } from "../src/modules/auth/auth.service.js";
 import { emitDomainEvent } from "@nexus/kafka";
 import { UserRoles } from "../src/generated/prisma/enums.js";
 import { OtpPurpose, OTP_TTL_SECONDS } from "../src/constant/otp.js";
-import { hmacSha256Hex } from "../src/utils/crypto.js";
+import { hmacSha256Hex } from "@nexus/service-kit";
 import { otpKeys } from "../src/utils/otp/otpKeys.js";
 import { AuthDomainEventTypes } from "@nexus/event-contracts";
 

@@ -1,6 +1,6 @@
 import jwt from "jsonwebtoken";
 import config from "../../config/index.js";
-import type { ITokenPayload } from "./tokenTypes.js";
+import type { ITokenPayload } from "@nexus/service-kit";
 
 export const generateToken = (
   jwtPayload: ITokenPayload,

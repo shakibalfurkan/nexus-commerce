@@ -1,8 +1,6 @@
 import type { Request, Response } from "express";
-import catchAsync from "../../utils/catchAsync.js";
-import sendResponse from "../../utils/sendResponse.js";
+import { catchAsync, sendResponse } from "@nexus/service-kit";
 import { AddressService } from "./address.service.js";
-import { AddressValidation } from "./address.validation.js";
 import type {
   CreateAddressInput,
   UpdateAddressInput,
@@ -32,14 +30,9 @@ const getAddress = catchAsync(async (req: Request, res: Response) => {
 });
 
 const createAddress = catchAsync(async (req: Request, res: Response) => {
-  const parsed = AddressValidation.createAddressSchema.parse({
-    body: req.body,
-    params: req.params,
-    query: req.query,
-  });
   const result = await AddressService.createAddress(
     req.user!.id,
-    parsed.body as CreateAddressInput,
+    req.body as CreateAddressInput,
   );
   sendResponse(res, {
     statusCode: 201,
@@ -50,15 +43,10 @@ const createAddress = catchAsync(async (req: Request, res: Response) => {
 });
 
 const updateAddress = catchAsync(async (req: Request, res: Response) => {
-  const parsed = AddressValidation.updateAddressSchema.parse({
-    body: req.body,
-    params: req.params,
-    query: req.query,
-  });
   const result = await AddressService.updateAddress(
     req.user!.id,
     req.params.id as string,
-    parsed.body as UpdateAddressInput,
+    req.body as UpdateAddressInput,
   );
   sendResponse(res, {
     statusCode: 200,

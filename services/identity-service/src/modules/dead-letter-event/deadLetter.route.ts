@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { DeadLetterController } from "./deadLetter.controller.js";
 import { DeadLetterValidation } from "./deadLetter.validation.js";
-import validateRequest from "../../middlewares/validateRequest.js";
+import { validateRequest } from "@nexus/service-kit";
 import {
   authenticate,
   requireActiveAccount,

@@ -11,6 +11,8 @@ declare global {
     interface Request {
       user?: TUser;
       requestId: string;
+      /** Parsed query values stashed by validateRequest (Express 5 req.query is read-only). */
+      validatedQuery?: Record<string, unknown>;
     }
   }
 }

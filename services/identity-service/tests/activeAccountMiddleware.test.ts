@@ -10,7 +10,6 @@ vi.mock("../src/config/index.js", () => ({
   },
 }));
 vi.mock("../src/repositories/user.js", () => userRepo);
-vi.mock("../src/utils/token/verifyToken.js", () => ({ default: vi.fn() }));
 
 import { requireActiveAccount } from "../src/middlewares/auth.js";
 import { UserRoles } from "../src/generated/prisma/enums.js";

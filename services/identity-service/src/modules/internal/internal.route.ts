@@ -1,6 +1,6 @@
 import { Router } from "express";
 import verifyInternalCall from "../../middlewares/verifyInternalCall.js";
-import validateRequest from "../../middlewares/validateRequest.js";
+import { validateRequest } from "@nexus/service-kit";
 import { UserController } from "../users/user.controller.js";
 import { UserValidation } from "../users/user.validation.js";
 

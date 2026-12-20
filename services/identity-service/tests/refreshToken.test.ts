@@ -43,7 +43,10 @@ vi.mock("../src/config/index.js", () => ({
   },
 }));
 
-vi.mock("../src/utils/token/verifyToken.js", () => ({ default: verifyTokenMock }));
+vi.mock("@nexus/service-kit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@nexus/service-kit")>();
+  return { ...actual, verifyToken: verifyTokenMock };
+});
 vi.mock("../src/repositories/refreshToken.js", () => refreshRepo);
 vi.mock("../src/repositories/user.js", () => userRepo);
 vi.mock("../src/lib/prisma.js", () => ({

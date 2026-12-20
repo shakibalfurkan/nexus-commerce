@@ -19,7 +19,7 @@ vi.mock("../src/config/index.js", () => ({
 
 import jwt from "jsonwebtoken";
 import { generateToken } from "../src/utils/token/generateToken.js";
-import verifyToken from "../src/utils/token/verifyToken.js";
+import { verifyToken } from "@nexus/service-kit";
 import { UserRoles } from "../src/generated/prisma/enums.js";
 
 const payload = {
@@ -36,7 +36,12 @@ describe("JWT issuer and audience", () => {
 
     expect(decoded.iss).toBe("nexus-identity");
     expect(decoded.aud).toBe("nexus-clients");
-    expect(verifyToken(token, "access-secret", "access").id).toBe("u1");
+    expect(
+      verifyToken(token, "access-secret", "access", {
+        issuer: "nexus-identity",
+        audience: "nexus-clients",
+      }).id,
+    ).toBe("u1");
   });
 
   it("rejects a token minted for a different audience", () => {
@@ -46,6 +51,11 @@ describe("JWT issuer and audience", () => {
       audience: "some-other-service",
     });
 
-    expect(() => verifyToken(foreign, "access-secret", "access")).toThrow();
+    expect(() =>
+      verifyToken(foreign, "access-secret", "access", {
+        issuer: "nexus-identity",
+        audience: "nexus-clients",
+      }),
+    ).toThrow();
   });
 });

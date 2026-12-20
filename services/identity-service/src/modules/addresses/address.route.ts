@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authenticate, requireRole } from "../../middlewares/auth.js";
-import validateRequest from "../../middlewares/validateRequest.js";
+import { validateRequest } from "@nexus/service-kit";
 import { UserRoles } from "../../generated/prisma/enums.js";
 import { AddressController } from "./address.controller.js";
 import { AddressValidation } from "./address.validation.js";
