@@ -9,11 +9,13 @@ import morgan from "morgan";
 import { createMorganStream } from "@nexus/logger";
 import { formatUptime } from "@nexus/shared-utils";
 import config from "./config/index.js";
+import {
+  notFoundHandler,
+  requestIdMiddleware,
+  sanitizationMiddleware,
+} from "@nexus/service-kit";
 import globalErrorHandler from "./middlewares/globalErrorHandler.js";
-import notFoundHandler from "./middlewares/notFound.js";
-import { requestIdMiddleware } from "./middlewares/requestId.js";
 import { requireTrustedOrigin } from "./middlewares/requireTrustedOrigin.js";
-import { sanitizationMiddleware } from "./middlewares/sanitize.js";
 import { WebhookRoutes } from "./modules/payments/webhook.route.js";
 import globalRouter from "./routes/index.js";
 import logger from "./utils/logger.js";
@@ -59,8 +61,8 @@ export function createApp(): Application {
   app.use("/api/v1", WebhookRoutes);
 
   app.use(express.json({ limit: "1mb" }));
-  app.use(sanitizationMiddleware);
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+  app.use(sanitizationMiddleware);
   app.use(requireTrustedOrigin);
 
   if (config.node_env === "production") {
