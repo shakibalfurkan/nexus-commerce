@@ -45,7 +45,7 @@ async function upsertOwnReview(
       throw new NotFoundError("Product not found", "productId");
     }
     const shop = await ShopRepository.findById(String(product.shopId), session);
-    if (!shop || shop.status !== "ACTIVE") {
+    if (!shop || shop.status !== "ACTIVE" || shop.accountHidden) {
       throw new NotFoundError("Product not found", "productId");
     }
     if (product.sellerId === userId) {

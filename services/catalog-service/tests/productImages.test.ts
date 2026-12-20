@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import supertest from "supertest";
 import { v4 as uuidv4 } from "uuid";
 
@@ -27,6 +27,7 @@ import { OutboxEventModel } from "../src/events/outboxEvent.model.js";
 import { uploadsDir } from "../src/middlewares/uploadImages.js";
 import { connectTestDb, clearDb, disconnectTestDb } from "./helpers/testDb.js";
 import { bearer, mintToken } from "./helpers/auth.js";
+import { installIdentityMock } from "./helpers/identity.js";
 
 const app = createApp();
 const request = supertest(app);
@@ -34,6 +35,7 @@ const request = supertest(app);
 let sellerToken: string;
 let adminToken: string;
 let productId: string;
+let identity: ReturnType<typeof installIdentityMock>;
 
 function stagedFilesLeft(): string[] {
   try {
@@ -65,6 +67,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   destroySpy.mockClear();
   await clearDb();
+  identity = installIdentityMock();
   sellerToken = mintToken("SELLER", uuidv4());
   adminToken = mintToken("ADMIN", uuidv4());
   await request.post("/api/v1/sellers/shop").set(bearer(sellerToken)).send({ name: "Image Shop" });
@@ -83,6 +86,10 @@ beforeEach(async () => {
       status: "DRAFT",
     });
   productId = product.body.data.id;
+});
+
+afterEach(() => {
+  identity.restore();
 });
 
 afterAll(async () => {

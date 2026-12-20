@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import supertest from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { createApp } from "../src/app.js";
@@ -8,6 +8,7 @@ import { ProductModel } from "../src/modules/product/product.model.js";
 import { ReviewModel } from "../src/modules/review/review.model.js";
 import { connectTestDb, clearDb, disconnectTestDb } from "./helpers/testDb.js";
 import { bearer, mintToken } from "./helpers/auth.js";
+import { installIdentityMock } from "./helpers/identity.js";
 
 const app = createApp();
 const request = supertest(app);
@@ -18,6 +19,7 @@ let adminToken: string;
 let customerToken: string;
 let productId: string;
 let shopId: string;
+let identity: ReturnType<typeof installIdentityMock>;
 
 beforeAll(async () => {
   await connectTestDb();
@@ -31,6 +33,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await clearDb();
+  identity = installIdentityMock();
   sellerId = uuidv4();
   sellerToken = mintToken("SELLER", sellerId);
   adminToken = mintToken("ADMIN", uuidv4());
@@ -41,8 +44,8 @@ beforeEach(async () => {
     .send({ name: "Review Shop" });
   shopId = shopRes.body.data.id;
   await request
-    .patch("/api/v1/sellers/shop/status")
-    .set(bearer(sellerToken))
+    .patch(`/api/v1/admins/shops/${shopId}/status`)
+    .set(bearer(adminToken))
     .send({ status: "ACTIVE" });
   const cat = await request
     .post("/api/v1/admins/categories")
@@ -59,6 +62,10 @@ beforeEach(async () => {
       status: "ACTIVE",
     });
   productId = product.body.data.id;
+});
+
+afterEach(() => {
+  identity.restore();
 });
 
 afterAll(async () => {

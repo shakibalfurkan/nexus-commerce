@@ -234,7 +234,12 @@ export async function listPublic(
       },
     },
     { $unwind: "$shopDoc" },
-    { $match: { "shopDoc.status": "ACTIVE" } },
+    {
+      $match: {
+        "shopDoc.status": "ACTIVE",
+        "shopDoc.accountHidden": { $ne: true },
+      },
+    },
   );
 
   const sortStage: Record<string, 1 | -1> =
@@ -299,7 +304,12 @@ export async function findPublicBySlug(slug: string): Promise<PublicProductRow |
       },
     },
     { $unwind: "$shopDoc" },
-    { $match: { "shopDoc.status": "ACTIVE" } },
+    {
+      $match: {
+        "shopDoc.status": "ACTIVE",
+        "shopDoc.accountHidden": { $ne: true },
+      },
+    },
     { $limit: 1 },
   ]).exec();
   const row = rows[0] as (Record<string, unknown> & { shopDoc: Record<string, unknown> }) | undefined;
@@ -359,7 +369,12 @@ export async function findPublicById(id: string): Promise<boolean> {
       },
     },
     { $unwind: "$shopDoc" },
-    { $match: { "shopDoc.status": "ACTIVE" } },
+    {
+      $match: {
+        "shopDoc.status": "ACTIVE",
+        "shopDoc.accountHidden": { $ne: true },
+      },
+    },
     { $limit: 1 },
   ]).exec();
   return rows.length > 0;

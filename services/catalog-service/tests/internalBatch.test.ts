@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import supertest from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { createApp } from "../src/app.js";
@@ -8,6 +8,7 @@ import { CategoryModel } from "../src/modules/category/category.model.js";
 import { ProductModel } from "../src/modules/product/product.model.js";
 import { connectTestDb, clearDb, disconnectTestDb } from "./helpers/testDb.js";
 import { bearer, mintToken } from "./helpers/auth.js";
+import { installIdentityMock } from "./helpers/identity.js";
 
 const app = createApp();
 const request = supertest(app);
@@ -18,6 +19,7 @@ let sellerToken: string;
 let adminToken: string;
 let productId: string;
 let draftId: string;
+let identity: ReturnType<typeof installIdentityMock>;
 
 function sign(body: unknown, timestamp = Date.now(), path = PATH) {
   const payload = `POST:${path}:${timestamp}:${JSON.stringify(body)}`;
@@ -40,6 +42,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await clearDb();
+  identity = installIdentityMock();
   sellerToken = mintToken("SELLER", uuidv4());
   adminToken = mintToken("ADMIN", uuidv4());
   await request.post("/api/v1/sellers/shop").set(bearer(sellerToken)).send({ name: "Batch Shop" });
@@ -70,6 +73,10 @@ beforeEach(async () => {
       status: "DRAFT",
     });
   draftId = draft.body.data.id;
+});
+
+afterEach(() => {
+  identity.restore();
 });
 
 afterAll(async () => {

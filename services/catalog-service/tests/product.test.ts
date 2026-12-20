@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import supertest from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { createApp } from "../src/app.js";
@@ -8,6 +8,7 @@ import { ProductModel } from "../src/modules/product/product.model.js";
 import { OutboxEventModel } from "../src/events/outboxEvent.model.js";
 import { connectTestDb, clearDb, disconnectTestDb } from "./helpers/testDb.js";
 import { bearer, mintToken } from "./helpers/auth.js";
+import { installIdentityMock } from "./helpers/identity.js";
 
 const app = createApp();
 const request = supertest(app);
@@ -16,6 +17,7 @@ let sellerId: string;
 let sellerToken: string;
 let adminToken: string;
 let categoryId: string;
+let identity: ReturnType<typeof installIdentityMock>;
 
 beforeAll(async () => {
   await connectTestDb();
@@ -29,22 +31,27 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await clearDb();
+  identity = installIdentityMock();
   sellerId = uuidv4();
   sellerToken = mintToken("SELLER", sellerId);
   adminToken = mintToken("ADMIN", uuidv4());
-  await request
+  const shop = await request
     .post("/api/v1/sellers/shop")
     .set(bearer(sellerToken))
     .send({ name: "Product Shop" });
   await request
-    .patch("/api/v1/sellers/shop/status")
-    .set(bearer(sellerToken))
+    .patch(`/api/v1/admins/shops/${shop.body.data.id}/status`)
+    .set(bearer(adminToken))
     .send({ status: "ACTIVE" });
   const cat = await request
     .post("/api/v1/admins/categories")
     .set(bearer(adminToken))
     .send({ name: "Gadgets" });
   categoryId = cat.body.data.id;
+});
+
+afterEach(() => {
+  identity.restore();
 });
 
 afterAll(async () => {
@@ -131,12 +138,27 @@ describe("public visibility + search/filter/pagination", () => {
     expect(own.body.data).toHaveLength(1);
   });
 
-  it("hides products of suspended shops", async () => {
+  it("hides products of suspended shops and account-hidden shops", async () => {
     const created = await createProduct();
     await request
       .patch(`/api/v1/admins/shops/${created.body.data.shopId}/status`)
       .set(bearer(adminToken))
-      .send({ status: "SUSPENDED" });
+      .send({ status: "SUSPENDED", reason: "Policy violation" });
+    expect((await request.get("/api/v1/products/wireless-headphones")).status).toBe(404);
+    expect((await request.get("/api/v1/products")).body.data).toHaveLength(0);
+
+    // Reinstating the moderation status reveals the product again; the
+    // separate accountHidden flag hides it without changing `status`.
+    await request
+      .patch(`/api/v1/admins/shops/${created.body.data.shopId}/status`)
+      .set(bearer(adminToken))
+      .send({ status: "ACTIVE" });
+    expect((await request.get("/api/v1/products/wireless-headphones")).status).toBe(200);
+
+    await ShopModel.updateOne(
+      { _id: created.body.data.shopId },
+      { $set: { accountHidden: true } },
+    );
     expect((await request.get("/api/v1/products/wireless-headphones")).status).toBe(404);
     expect((await request.get("/api/v1/products")).body.data).toHaveLength(0);
   });
