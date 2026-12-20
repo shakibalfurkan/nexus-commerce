@@ -1,32 +1,29 @@
 import {
   KafkaTopics,
-  SellerDomainEventSchema,
+  UserDomainEventSchema,
   UserDomainEventTypes,
-  UserDeletedEventSchema,
-  UserRestoredEventSchema,
-  type TSellerDomainEvent,
 } from "@nexus/event-contracts";
 import { publishDeadLetterEvent, type SubscribeMessageContext } from "@nexus/kafka";
 import { withMongoTransaction } from "../lib/mongoose.js";
 import * as ProcessedEventRepository from "../repositories/processedEvent.js";
 import logger from "../utils/logger.js";
 import { eventBus } from "./eventBus.js";
-import { applySellerLifecycleEvent } from "./handlers/sellerLifecycle.js";
-import { applyUserDeleted, applyUserRestored } from "./handlers/userLifecycle.js";
+import {
+  applyUserDeleted,
+  applyUserReinstated,
+  applyUserRestored,
+  applyUserSuspended,
+} from "./handlers/userLifecycle.js";
 import { triggerOutbox } from "./outboxPoller.js";
 
 const CONSUMER_GROUP_ID = "catalog-service-domain-event";
 
-const SELLER_EVENT_TYPES = new Set<string>([
-  "seller.approved",
-  "seller.suspended",
-  "seller.reinstated",
-]);
-const USER_EVENT_TYPES = new Set<string>([
+const HANDLED_EVENT_TYPES = new Set<string>([
+  UserDomainEventTypes.USER_SUSPENDED,
+  UserDomainEventTypes.USER_REINSTATED,
   UserDomainEventTypes.USER_DELETED,
   UserDomainEventTypes.USER_RESTORED,
 ]);
-const HANDLED_EVENT_TYPES = new Set([...SELLER_EVENT_TYPES, ...USER_EVENT_TYPES]);
 
 function peekEventType(rawValue: string | null): string | null {
   if (!rawValue) return null;
@@ -120,33 +117,33 @@ export async function handleCatalogEventMessage(
 
   try {
     await withMongoTransaction(async (session) => {
-      if (SELLER_EVENT_TYPES.has(eventType)) {
-        const parsed = SellerDomainEventSchema.safeParse(raw);
-        if (!parsed.success) {
-          throw new Error(`Seller event failed schema validation: ${parsed.error.message}`);
-        }
-        await ProcessedEventRepository.claimProcessed(
-          eventId,
-          eventType,
-          parsed.data.aggregateId,
-          session,
+      const parsed = UserDomainEventSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw new Error(
+          `${eventType} failed schema validation: ${parsed.error.message}`,
         );
-        await applySellerLifecycleEvent(session, parsed.data as TSellerDomainEvent);
-        return;
       }
+      await ProcessedEventRepository.claimProcessed(
+        eventId,
+        eventType,
+        parsed.data.aggregateId,
+        session,
+      );
 
-      if (eventType === UserDomainEventTypes.USER_DELETED) {
-        const parsed = UserDeletedEventSchema.safeParse(raw);
-        if (!parsed.success) throw new Error(`user.deleted failed schema validation: ${parsed.error.message}`);
-        await ProcessedEventRepository.claimProcessed(eventId, eventType, parsed.data.aggregateId, session);
-        await applyUserDeleted(session, parsed.data);
-        return;
+      switch (parsed.data.eventType) {
+        case UserDomainEventTypes.USER_SUSPENDED:
+          await applyUserSuspended(session, parsed.data);
+          break;
+        case UserDomainEventTypes.USER_REINSTATED:
+          await applyUserReinstated(session, parsed.data);
+          break;
+        case UserDomainEventTypes.USER_DELETED:
+          await applyUserDeleted(session, parsed.data);
+          break;
+        case UserDomainEventTypes.USER_RESTORED:
+          await applyUserRestored(session, parsed.data);
+          break;
       }
-
-      const parsed = UserRestoredEventSchema.safeParse(raw);
-      if (!parsed.success) throw new Error(`user.restored failed schema validation: ${parsed.error.message}`);
-      await ProcessedEventRepository.claimProcessed(eventId, eventType, parsed.data.aggregateId, session);
-      await applyUserRestored(session, parsed.data);
     });
   } catch (error) {
     if (isDuplicateKeyError(error)) {

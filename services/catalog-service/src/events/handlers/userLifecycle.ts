@@ -1,27 +1,44 @@
 import type { ClientSession } from "mongoose";
-import { CatalogDomainEventTypes, type UserDeletedEvent, type UserRestoredEvent } from "@nexus/event-contracts";
+import {
+  CatalogDomainEventTypes,
+  type UserDeletedEvent,
+  type UserReinstatedEvent,
+  type UserRestoredEvent,
+  type UserSuspendedEvent,
+} from "@nexus/event-contracts";
 import * as ShopRepository from "../../repositories/shop.js";
 import { writeCatalogOutboxEvent } from "../mongoOutboxAdapter.js";
 import logger from "../../utils/logger.js";
 
 /**
- * Active handlers for identity's existing events: a deleted account's shop
- * is suspended (hidden with its products); a restored account's shop goes
- * back to DRAFT so the seller deliberately republishes. Dedup is handled by
- * the consumer's processed-events claim (these events carry no version).
+ * Identity account-state events toggle a separate `accountHidden` flag on the
+ * owner's shop. They never overwrite `status` (admin moderation owns that), so
+ * reinstating/restoring the account reveals the shop again exactly as the
+ * moderator left it. Product visibility is derived from the shop join, so the
+ * same flag hides the owner's products without per-product writes. Dedup is
+ * handled by the consumer's processed-events claim.
  */
-async function setShopStatusFromUserEvent(
+async function setShopAccountHidden(
   session: ClientSession,
   userId: string,
-  apply: (current: string) => string | null,
+  accountHidden: boolean,
   eventType: string,
 ): Promise<void> {
   const shop = await ShopRepository.findByOwnerId(userId, session);
-  if (!shop) return;
-  const nextStatus = apply(shop.status);
-  if (!nextStatus || nextStatus === shop.status) return;
+  if (!shop) {
+    logger.info("Account lifecycle event for unknown shop — ignored", {
+      userId,
+      eventType,
+    });
+    return;
+  }
+  if (shop.accountHidden === accountHidden) return;
 
-  const updated = await ShopRepository.updateShop(shop._id, { status: nextStatus }, session);
+  const updated = await ShopRepository.updateShop(
+    shop._id,
+    { accountHidden },
+    session,
+  );
   if (!updated) return;
 
   await writeCatalogOutboxEvent(session, {
@@ -38,34 +55,39 @@ async function setShopStatusFromUserEvent(
       version: updated.version,
     },
   });
-  logger.info("Applied user lifecycle event to shop", {
+  logger.info("Applied account lifecycle event to shop", {
     userId,
     eventType,
     shopId: String(updated._id),
+    accountHidden,
     status: updated.status,
   });
+}
+
+export async function applyUserSuspended(
+  session: ClientSession,
+  event: UserSuspendedEvent,
+): Promise<void> {
+  await setShopAccountHidden(session, event.payload.userId, true, event.eventType);
+}
+
+export async function applyUserReinstated(
+  session: ClientSession,
+  event: UserReinstatedEvent,
+): Promise<void> {
+  await setShopAccountHidden(session, event.payload.userId, false, event.eventType);
 }
 
 export async function applyUserDeleted(
   session: ClientSession,
   event: UserDeletedEvent,
 ): Promise<void> {
-  await setShopStatusFromUserEvent(
-    session,
-    event.payload.userId,
-    (current) => (current === "SUSPENDED" ? null : "SUSPENDED"),
-    event.eventType,
-  );
+  await setShopAccountHidden(session, event.payload.userId, true, event.eventType);
 }
 
 export async function applyUserRestored(
   session: ClientSession,
   event: UserRestoredEvent,
 ): Promise<void> {
-  await setShopStatusFromUserEvent(
-    session,
-    event.payload.userId,
-    (current) => (current === "SUSPENDED" ? "DRAFT" : null),
-    event.eventType,
-  );
+  await setShopAccountHidden(session, event.payload.userId, false, event.eventType);
 }
