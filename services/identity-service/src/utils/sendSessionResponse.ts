@@ -1,11 +1,12 @@
 import type { Response } from "express";
-import sendResponse from "./sendResponse.js";
+import { sendResponse } from "@nexus/service-kit";
 import { setCookie } from "./cookieHandler.js";
 import {
   ACCESS_TOKEN_MAX_AGE_MS,
   REFRESH_TOKEN_MAX_AGE_MS,
 } from "../constant/session.js";
 import type { IAuthResult } from "../modules/auth/auth.interface.js";
+import { requireClientSurface } from "./clientSurface.js";
 
 export interface SessionTokens {
   accessToken?: string | undefined;
@@ -32,7 +33,9 @@ export function deliverSessionTokens(
   // cookies); never let an intermediary or browser cache the response.
   res.setHeader("Cache-Control", "no-store");
 
-  if (clientType === "customer-web") {
+  const surface = requireClientSurface(clientType);
+
+  if (surface.tokenDelivery === "body") {
     return tokens;
   }
 
