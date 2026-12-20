@@ -11,6 +11,7 @@ An event-driven multivendor e-commerce platform built as TypeScript microservice
 - **Secure sessions:** short-lived JWT access tokens, rotating refresh tokens stored hashed in Redis, and reuse detection that revokes the whole token family.
 - **Idempotent consumers** with retry, backoff, and an audit log for every notification.
 - **Polyglot persistence:** PostgreSQL where transactions matter, MongoDB where product data is flexible, Redis for ephemeral state.
+- **Payments with an immutable ledger:** Stripe test-mode PaymentIntents via the official SDK, webhook-verified settlement, late-payment auto-refunds, and an append-only integer-minor-unit ledger enforced by database triggers.
 
 ## Architecture
 
@@ -42,7 +43,7 @@ flowchart TB
 | `identity-service`     | Registration, login, OTP, password reset, JWT and refresh rotation, profiles, roles, account delete/restore, admin operations, central DLQ storage and redrive | Neon PostgreSQL (`neondb`), Redis     |
 | `notification-service` | Consumes domain events, sends email via Resend, idempotency, retries, audit log                                                                                | Neon PostgreSQL (`neondb`)            |
 | `catalog-service`      | Shops, products, product attributes, reviews, store settings                                                                                                   | MongoDB Atlas                       |
-| `order-service`        | Cart, orders, inventory, payments and an immutable payment ledger (isolated module/schema)                                                                     | PostgreSQL `order_db`, Redis (cart) |
+| `order-service`        | Cart, orders, seller sub-orders, inventory, Stripe test-mode payments and an immutable payment ledger (payments module, append-only DB ledger)                   | PostgreSQL `order_db`, Redis (cart) |
 
 All services expose REST APIs, validated with Zod at every boundary.
 
@@ -59,7 +60,7 @@ The dashboard is a single app. Seller routes cover store, products, and orders. 
 
 | Store                                         | Provider | Used for                                     |
 | --------------------------------------------- | -------- | -------------------------------------------- |
-| PostgreSQL (one database per service)         | Neon     | `neondb` (identity, notification)            |
+| PostgreSQL (one database per service)         | Neon     | `neondb` (identity, notification), `order_db` (order) |
 | MongoDB                                       | Atlas M0 | `catalog_db`                                 |
 | Redis                                         | Upstash  | Refresh tokens, rate limiting, cart, caching |
 | Kafka                                         | Aiven    | `domain-events`, `dead-letter-queue`         |
@@ -74,7 +75,7 @@ Key patterns are one database per service and no cross-service database reads. S
 4. `identity-service` stores every dead letter centrally. Admins can inspect it and redrive it. Redrive is **manual only** for order and payment events.
 5. Consumers are idempotent and deduplicate by event id.
 
-Event types are lowercase and dot-separated, for example `user.registered`, `user.deleted`, `user.restored`, `email.verification.otp.sent`, `password.reset.requested`. Schemas and topic names live in `packages/event-contracts`.
+Event types are lowercase and dot-separated, for example `user.registered`, `user.deleted`, `user.restored`, `email.verification.otp.sent`, `password.reset.requested`, `order.created`, `order.paid`, `order.refunded`, `payment.succeeded`, `payment.refunded`. Schemas and topic names live in `packages/event-contracts`.
 
 ## Security
 
@@ -96,6 +97,8 @@ Trade-offs are recorded in [`docs/adr`](docs/adr):
 | 0007 | Account deletion lifecycle: 30-day owner restore, 60-day admin restore                                                                          |
 | 0008 | Super-admin bootstrap                                                                                                                           |
 | 0009 | Event-triggered outbox delivery on Neon (supersedes 0001)                                                                                       |
+| 0010 | catalog-service on MongoDB; Mongoose adapter for the shared outbox engine                                                                       |
+| 0011 | order-service payments module, shared Postgres schema, derived reservations, Stripe test mode                                                   |
 
 The project uses microservices on purpose, to practice distributed patterns. At this scale, a modular monolith would also be a reasonable choice.
 
@@ -153,8 +156,23 @@ cp services/identity-service/.env.example services/identity-service/.env
 pnpm --filter=identity-service exec prisma generate
 pnpm --filter=identity-service exec prisma migrate deploy
 
+# order-service (PostgreSQL order_db + Redis cart)
+cp services/order-service/.env.example services/order-service/.env
+pnpm --filter=order-service exec prisma generate
+pnpm --filter=order-service exec prisma migrate deploy
+pnpm --filter=order-service run db:constraints   # CHECK constraints + append-only ledger trigger
+
 pnpm dev
 ```
+
+### Stripe test mode
+
+Order payments always run in Stripe **test mode** (boot rejects live keys).
+Use card **`4242 4242 4242 4242`**, **any future expiry**, **any 3-digit CVC**
+and **any postal code** for a successful payment. Configure the Stripe
+test-mode secret key and webhook signing secret in
+`services/order-service/.env`; see `services/order-service/README.md` for
+webhook forwarding and payment details.
 
 Common environment variables (each service has its own `.env.example`):
 
@@ -182,9 +200,10 @@ Secrets for JWT signing, internal request signing, and the email provider are do
 | Account delete and restore lifecycle                            | ✅ Done        |
 | Central DLQ storage and admin redrive                           | ✅ Done        |
 | `api-gateway`                                                   | ✅ Done        |
-| `catalog-service`, `order-service`                              | 📋 Planned     |
+| `catalog-service`                                               | ✅ Done        |
+| `order-service`                                                 | ✅ Done        |
 | `customer-web`, `dashboard`                                     | 📋 Planned     |
-| Automated tests and CI                                          | 📋 Planned     |
+| Automated tests (per-service unit + gated integration) and CI   | 🚧 Tests added; CI planned |
 | Deployment (Render for services, Vercel for frontends)          | 📋 Planned     |
 
 ## License
