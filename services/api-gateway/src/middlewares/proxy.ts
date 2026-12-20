@@ -10,6 +10,7 @@ import type { Socket } from "net";
 import config from "../config/index.js";
 import { logger } from "../utils/logger.js";
 import { ServiceUnavailableError } from "@nexus/errors";
+import { blockInternalOnlyPaths } from "./internalOnly.js";
 
 const buildProxy = (serviceUrl: string): RequestHandler =>
   createProxyMiddleware({
@@ -63,6 +64,14 @@ const buildProxy = (serviceUrl: string): RequestHandler =>
   });
 
 export const registerProxies = (app: Application): void => {
-  app.use("/identity-service", buildProxy(config.identity_service_url!));
-  app.use("/catalog-service", buildProxy(config.catalog_service_url!));
+  app.use(
+    "/identity-service",
+    blockInternalOnlyPaths,
+    buildProxy(config.identity_service_url!),
+  );
+  app.use(
+    "/catalog-service",
+    blockInternalOnlyPaths,
+    buildProxy(config.catalog_service_url!),
+  );
 };
