@@ -73,7 +73,7 @@ export const ShopCreatedEventSchema = z.object({
     ownerId: z.uuid(),
     name: z.string(),
     slug: z.string(),
-    status: z.enum(["DRAFT", "ACTIVE", "SUSPENDED"]),
+    status: z.enum(["PENDING", "ACTIVE", "REJECTED", "SUSPENDED"]),
     ratingAvg: z.number().nonnegative(),
     ratingCount: z.number().int().nonnegative(),
     version: z.number().int().positive(),

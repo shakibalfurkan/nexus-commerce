@@ -7,6 +7,8 @@ import { z } from "zod";
 export const UserDomainEventTypes = {
   USER_REGISTERED: "user.registered",
   SELLER_ROLE_ATTACHED: "user.seller.role.attached",
+  USER_SUSPENDED: "user.suspended",
+  USER_REINSTATED: "user.reinstated",
   USER_DELETED: "user.deleted",
   USER_RESTORED: "user.restored",
 } as const;
@@ -14,15 +16,21 @@ export const UserDomainEventTypes = {
 export type TUserDomainEventType =
   (typeof UserDomainEventTypes)[keyof typeof UserDomainEventTypes];
 
+const userRoleSchema = z.enum([
+  "SUPER_ADMIN",
+  "ADMIN",
+  "SELLER",
+  "CUSTOMER",
+]);
+
 export const UserRegisteredEventSchema = z.object({
   eventType: z.literal(UserDomainEventTypes.USER_REGISTERED),
   aggregateId: z.uuid(),
   payload: z.object({
     userId: z.uuid(),
     email: z.email(),
-    role: z.string(),
-    firstName: z.string(),
-    lastName: z.string(),
+    name: z.string().min(1),
+    roles: z.array(userRoleSchema).min(1),
     createdAt: z.iso.datetime(),
   }),
 });
@@ -47,6 +55,30 @@ export const SellerRoleAttachedEventSchema = z.object({
 export type SellerRoleAttachedEvent = z.infer<
   typeof SellerRoleAttachedEventSchema
 >;
+
+export const UserSuspendedEventSchema = z.object({
+  eventType: z.literal(UserDomainEventTypes.USER_SUSPENDED),
+  aggregateId: z.uuid(),
+  payload: z.object({
+    userId: z.uuid(),
+    email: z.email(),
+    suspendedAt: z.iso.datetime(),
+    suspensionReason: z.string().nullable(),
+  }),
+});
+
+export type UserSuspendedEvent = z.infer<typeof UserSuspendedEventSchema>;
+
+export const UserReinstatedEventSchema = z.object({
+  eventType: z.literal(UserDomainEventTypes.USER_REINSTATED),
+  aggregateId: z.uuid(),
+  payload: z.object({
+    userId: z.uuid(),
+    email: z.email(),
+  }),
+});
+
+export type UserReinstatedEvent = z.infer<typeof UserReinstatedEventSchema>;
 
 export const UserDeletedEventSchema = z.object({
   eventType: z.literal(UserDomainEventTypes.USER_DELETED),
@@ -75,6 +107,8 @@ export type UserRestoredEvent = z.infer<typeof UserRestoredEventSchema>;
 export const UserDomainEventSchema = z.discriminatedUnion("eventType", [
   UserRegisteredEventSchema,
   SellerRoleAttachedEventSchema,
+  UserSuspendedEventSchema,
+  UserReinstatedEventSchema,
   UserDeletedEventSchema,
   UserRestoredEventSchema,
 ]);

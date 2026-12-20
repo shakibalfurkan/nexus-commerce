@@ -10,8 +10,7 @@ describe("resolveTopic", () => {
   it("routes every domain event to the DOMAIN_EVENTS topic", () => {
     expect(resolveTopic(AuthDomainEventTypes.EMAIL_VERIFICATION_OTP_SENT)).toBe(KafkaTopics.DOMAIN_EVENTS);
     expect(resolveTopic(AuthDomainEventTypes.PASSWORD_RESET_REQUESTED)).toBe(KafkaTopics.DOMAIN_EVENTS);
-    expect(resolveTopic(AuthDomainEventTypes.SELLER_PROFILE_REQUESTED)).toBe(KafkaTopics.DOMAIN_EVENTS);
-    expect(resolveTopic(AuthDomainEventTypes.CUSTOMER_PROFILE_REQUESTED)).toBe(KafkaTopics.DOMAIN_EVENTS);
+    expect(resolveTopic(AuthDomainEventTypes.ADMIN_INVITE_CREATED)).toBe(KafkaTopics.DOMAIN_EVENTS);
     expect(resolveTopic(UserDomainEventTypes.USER_REGISTERED)).toBe(KafkaTopics.DOMAIN_EVENTS);
   });
 

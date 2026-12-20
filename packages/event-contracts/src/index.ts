@@ -14,4 +14,3 @@ export * from "./events/authEvents.js";
 export * from "./events/userEvents.js";
 export * from "./events/dlqEvents.js";
 export * from "./events/catalogEvents.js";
-export * from "./events/sellerEvents.js";

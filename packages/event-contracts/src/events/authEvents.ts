@@ -7,8 +7,6 @@ import { z } from "zod";
 export const AuthDomainEventTypes = {
   EMAIL_VERIFICATION_OTP_SENT: "email.verification.otp.sent",
   PASSWORD_RESET_REQUESTED: "password.reset.requested",
-  SELLER_PROFILE_REQUESTED: "seller.profile.requested",
-  CUSTOMER_PROFILE_REQUESTED: "customer.profile.requested",
   ADMIN_INVITE_CREATED: "admin.invite.created",
   ACCOUNT_RESTORE_REQUESTED: "account.restore.requested",
 } as const;
@@ -20,6 +18,7 @@ export const EmailVerificationOtpEventSchema = z.object({
   eventType: z.literal(AuthDomainEventTypes.EMAIL_VERIFICATION_OTP_SENT),
   aggregateId: z.uuid(),
   payload: z.object({
+    name: z.string().min(1),
     email: z.string(),
     otp: z.string(),
   }),
@@ -40,32 +39,6 @@ export const PasswordResetRequestedEventSchema = z.object({
 
 export type PasswordResetRequestedEvent = z.infer<
   typeof PasswordResetRequestedEventSchema
->;
-
-export const SellerProfileRequestedEventSchema = z.object({
-  eventType: z.literal(AuthDomainEventTypes.SELLER_PROFILE_REQUESTED),
-  aggregateId: z.uuid(),
-  payload: z.object({
-    userId: z.string(),
-    requestedRole: z.literal("SELLER"),
-  }),
-});
-
-export type SellerProfileRequestedEvent = z.infer<
-  typeof SellerProfileRequestedEventSchema
->;
-
-export const CustomerProfileRequestedEventSchema = z.object({
-  eventType: z.literal(AuthDomainEventTypes.CUSTOMER_PROFILE_REQUESTED),
-  aggregateId: z.uuid(),
-  payload: z.object({
-    userId: z.string(),
-    requestedRole: z.literal("CUSTOMER"),
-  }),
-});
-
-export type CustomerProfileRequestedEvent = z.infer<
-  typeof CustomerProfileRequestedEventSchema
 >;
 
 /**
@@ -103,8 +76,6 @@ export type AccountRestoreRequestedEvent = z.infer<
 export const AuthDomainEventSchema = z.discriminatedUnion("eventType", [
   EmailVerificationOtpEventSchema,
   PasswordResetRequestedEventSchema,
-  SellerProfileRequestedEventSchema,
-  CustomerProfileRequestedEventSchema,
   AdminInviteCreatedEventSchema,
   AccountRestoreRequestedEventSchema,
 ]);
