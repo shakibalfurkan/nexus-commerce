@@ -10,9 +10,11 @@ import { createMorganStream } from "@nexus/logger";
 import { formatUptime } from "@nexus/shared-utils";
 import config from "./config/index.js";
 import globalErrorHandler from "./middlewares/globalErrorHandler.js";
-import notFoundHandler from "./middlewares/notFound.js";
-import { requestIdMiddleware } from "./middlewares/requestId.js";
-import { sanitizationMiddleware } from "./middlewares/sanitize.js";
+import {
+  notFoundHandler,
+  requestIdMiddleware,
+  sanitizationMiddleware,
+} from "@nexus/service-kit";
 import { requireTrustedOrigin } from "./middlewares/requireTrustedOrigin.js";
 import globalRouter from "./routes/index.js";
 import logger from "./utils/logger.js";
@@ -55,8 +57,8 @@ export function createApp(): Application {
   // 1mb, not identity's 10mb: this API carries JSON + image URLs only;
   // binaries go through dedicated multer upload routes with their own caps.
   app.use(express.json({ limit: "1mb" }));
-  app.use(sanitizationMiddleware);
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+  app.use(sanitizationMiddleware);
   app.use(cookieParser());
   app.use(requireTrustedOrigin);
 
