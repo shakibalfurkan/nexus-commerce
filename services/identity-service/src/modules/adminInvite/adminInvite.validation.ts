@@ -23,7 +23,7 @@ const inviteAcceptSchema = z.object({
     .strict(),
 });
 
-export const AdminValidation = {
+export const AdminInviteValidation = {
   inviteCreationSchema,
   inviteAcceptSchema,
 };

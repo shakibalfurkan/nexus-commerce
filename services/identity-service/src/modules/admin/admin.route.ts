@@ -1,15 +1,9 @@
 import { Router } from "express";
 import { AdminController } from "./admin.controller.js";
-import { AdminValidation } from "./admin.validation.js";
+import { AdminInviteRoutes } from "../adminInvite/adminInvite.route.js";
 import { AuthValidation } from "../auth/auth.validation.js";
-import validateRequest from "../../middlewares/validateRequest.js";
+import { validateRequest } from "@nexus/service-kit";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
-import {
-  authenticate,
-  requireActiveAccount,
-  requireRole,
-} from "../../middlewares/auth.js";
-import { UserRoles } from "../../generated/prisma/enums.js";
 
 /**
  * Admin surface — mounted at `/admins`.
@@ -20,6 +14,8 @@ import { UserRoles } from "../../generated/prisma/enums.js";
  * session is rejected by `requireRole`.
  */
 const router: Router = Router();
+
+router.use("/invites", AdminInviteRoutes);
 
 // Stricter than the customer/seller surfaces (3 attempts per 5 minutes).
 router.post(
@@ -33,43 +29,5 @@ router.post(
   validateRequest(AuthValidation.loginValidationSchema),
   AdminController.loginAdmin,
 );
-
-router.post(
-  "/invites",
-  rateLimiter({
-    maxRequests: 10,
-    windowSeconds: 300,
-    route: "admin-invite-create",
-  }),
-  authenticate,
-  requireRole(UserRoles.SUPER_ADMIN),
-  requireActiveAccount(),
-  validateRequest(AdminValidation.inviteCreationSchema),
-  AdminController.createInvite,
-);
-
-// Public: the invitee has no account yet, so this is rate-limited instead of
-// authenticated. It only reports invite state.
-router.get(
-  "/invites/:token",
-  rateLimiter({
-    maxRequests: 20,
-    windowSeconds: 300,
-    route: "admin-invite-validate",
-  }),
-  AdminController.validateInvite,
-);
-
-router.post(
-  "/invites/:token/accept",
-  rateLimiter({
-    maxRequests: 5,
-    windowSeconds: 300,
-    route: "admin-invite-accept",
-  }),
-  validateRequest(AdminValidation.inviteAcceptSchema),
-  AdminController.acceptInvite,
-);
-
 
 export const AdminRoutes = router;

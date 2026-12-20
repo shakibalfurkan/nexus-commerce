@@ -1,9 +1,8 @@
 /**
- * Admin surface.
+ * Admin invite lifecycle contracts.
  *
  * Admin accounts can never self-register: the only creation path is consuming a
- * single-use invite. Invite creation is a SUPER_ADMIN-guarded action inside
- * this module.
+ * single-use invite. Invite creation is a SUPER_ADMIN-guarded action.
  */
 
 export interface IAdminInviteAcceptDTO {
@@ -17,10 +16,7 @@ export interface ICreatedAdminInvite {
   expiresAt: string;
 }
 
-export type TInviteValidationStatus =
-  | "PENDING"
-  | "CONSUMED"
-  | "INVALID";
+export type TInviteValidationStatus = "PENDING" | "CONSUMED" | "INVALID";
 
 export interface IInviteValidationResult {
   valid: boolean;

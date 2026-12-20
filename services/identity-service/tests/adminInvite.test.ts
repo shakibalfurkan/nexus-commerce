@@ -65,7 +65,7 @@ vi.mock("../src/utils/passwordHandler.js", () => ({
 }));
 vi.mock("../src/modules/auth/auth.service.js", () => ({ AuthService: authMock }));
 
-import { AdminService } from "../src/modules/admin/admin.service.js";
+import { AdminInviteService } from "../src/modules/adminInvite/adminInvite.service.js";
 import { AdminInviteStatus, UserRoles } from "../src/generated/prisma/enums.js";
 import { AuthDomainEventTypes } from "@nexus/event-contracts";
 
@@ -96,7 +96,7 @@ describe("admin invites", () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date("2026-12-19T10:00:00.000Z"));
 
-      const result = await AdminService.createInvite(
+      const result = await AdminInviteService.createInvite(
         "  New.Admin@Example.COM ",
         "super-1",
       );
@@ -158,7 +158,7 @@ describe("admin invites", () => {
     it("revokes pending invites for the same email before creating the replacement", async () => {
       inviteRepo.revokePendingByEmail.mockResolvedValue(2);
 
-      await AdminService.createInvite("new.admin@example.com", "super-1");
+      await AdminInviteService.createInvite("new.admin@example.com", "super-1");
 
       expect(auditMock.writeAuditLog).toHaveBeenCalledWith(
         prismaMock.tx,
@@ -177,7 +177,7 @@ describe("admin invites", () => {
       userRepo.existsByEmailIncludingDeleted.mockResolvedValue(true);
 
       await expect(
-        AdminService.createInvite("new.admin@example.com", "super-1"),
+        AdminInviteService.createInvite("new.admin@example.com", "super-1"),
       ).rejects.toThrow(/already exists/);
       expect(prismaMock.$transaction).not.toHaveBeenCalled();
       expect(inviteRepo.create).not.toHaveBeenCalled();
@@ -197,7 +197,7 @@ describe("admin invites", () => {
         tokenHash: "stored-hash",
       });
 
-      const result = await AdminService.validateInvite("raw-token");
+      const result = await AdminInviteService.validateInvite("raw-token");
 
       expect(inviteRepo.findByTokenHash).toHaveBeenCalledWith(
         sha256("raw-token"),
@@ -216,7 +216,7 @@ describe("admin invites", () => {
         status: AdminInviteStatus.CONSUMED,
         expiresAt: future(),
       });
-      expect(await AdminService.validateInvite("t")).toEqual({
+      expect(await AdminInviteService.validateInvite("t")).toEqual({
         valid: false,
         status: "CONSUMED",
       });
@@ -227,7 +227,7 @@ describe("admin invites", () => {
         status: AdminInviteStatus.PENDING,
         expiresAt: new Date(Date.now() - 1000),
       });
-      expect(await AdminService.validateInvite("t")).toEqual({
+      expect(await AdminInviteService.validateInvite("t")).toEqual({
         valid: false,
         status: "INVALID",
       });
@@ -236,13 +236,13 @@ describe("admin invites", () => {
         status: AdminInviteStatus.REVOKED,
         expiresAt: future(),
       });
-      expect(await AdminService.validateInvite("t")).toEqual({
+      expect(await AdminInviteService.validateInvite("t")).toEqual({
         valid: false,
         status: "INVALID",
       });
 
       inviteRepo.findByTokenHash.mockResolvedValue(null);
-      expect(await AdminService.validateInvite("t")).toEqual({
+      expect(await AdminInviteService.validateInvite("t")).toEqual({
         valid: false,
         status: "INVALID",
       });
@@ -262,10 +262,9 @@ describe("admin invites", () => {
     it("creates the admin and consumes the invite in one transaction, without issuing a session", async () => {
       inviteRepo.findByTokenHash.mockResolvedValue(pendingInvite());
 
-      const result = await AdminService.acceptInvite(
+      const result = await AdminInviteService.acceptInvite(
         "raw-token",
         { password: "Str0ngPassword!", name: "  New Admin  " },
-        "req-1",
       );
 
       expect(inviteRepo.findByTokenHash).toHaveBeenCalledWith(
@@ -321,10 +320,9 @@ describe("admin invites", () => {
       inviteRepo.markConsumed.mockResolvedValue(false);
 
       await expect(
-        AdminService.acceptInvite(
+        AdminInviteService.acceptInvite(
           "raw-token",
           { password: "Str0ngPassword!", name: "New Admin" },
-          "req-1",
         ),
       ).rejects.toThrow(/already been used/);
     });
@@ -332,10 +330,9 @@ describe("admin invites", () => {
     it("rejects missing, consumed, revoked and expired invites before provisioning", async () => {
       inviteRepo.findByTokenHash.mockResolvedValue(null);
       await expect(
-        AdminService.acceptInvite(
+        AdminInviteService.acceptInvite(
           "t",
           { password: "Str0ngPassword!", name: "New Admin" },
-          "req-1",
         ),
       ).rejects.toThrow(/no longer valid/);
 
@@ -343,10 +340,9 @@ describe("admin invites", () => {
         pendingInvite({ status: AdminInviteStatus.CONSUMED }),
       );
       await expect(
-        AdminService.acceptInvite(
+        AdminInviteService.acceptInvite(
           "t",
           { password: "Str0ngPassword!", name: "New Admin" },
-          "req-1",
         ),
       ).rejects.toThrow(/no longer valid/);
 
@@ -354,10 +350,9 @@ describe("admin invites", () => {
         pendingInvite({ status: AdminInviteStatus.REVOKED }),
       );
       await expect(
-        AdminService.acceptInvite(
+        AdminInviteService.acceptInvite(
           "t",
           { password: "Str0ngPassword!", name: "New Admin" },
-          "req-1",
         ),
       ).rejects.toThrow(/no longer valid/);
 
@@ -365,10 +360,9 @@ describe("admin invites", () => {
         pendingInvite({ expiresAt: new Date(Date.now() - 1000) }),
       );
       await expect(
-        AdminService.acceptInvite(
+        AdminInviteService.acceptInvite(
           "t",
           { password: "Str0ngPassword!", name: "New Admin" },
-          "req-1",
         ),
       ).rejects.toThrow(/expired/);
 
@@ -381,10 +375,9 @@ describe("admin invites", () => {
       userRepo.existsByEmailIncludingDeleted.mockResolvedValue(true);
 
       await expect(
-        AdminService.acceptInvite(
+        AdminInviteService.acceptInvite(
           "raw-token",
           { password: "Str0ngPassword!", name: "New Admin" },
-          "req-1",
         ),
       ).rejects.toThrow(/already exists/);
       expect(provisionAccountMock).not.toHaveBeenCalled();
