@@ -1,14 +1,6 @@
 import type { UserRoles } from "../../generated/prisma/enums.js";
 
 /**
- * Roles an account can self-register into. ADMIN/SUPER_ADMIN are never
- * self-service — they only exist through admin-invite consumption.
- */
-export type TRegisterableRole =
-  | typeof UserRoles.CUSTOMER
-  | typeof UserRoles.SELLER;
-
-/**
  * One per frontend app — the `X-Client-Type` header value. Every register/login
  * route declares the surface it serves so a token minted for one app cannot be
  * produced by another app's endpoint.
@@ -35,32 +27,14 @@ export interface ICredentialLoginInput {
   password: string;
 }
 
-export interface IStartRegistrationInput {
-  role: TRegisterableRole;
+export interface IRegisterSelfServiceInput {
+  role: UserRoles[];
+  activeRole: UserRoles;
   email: string;
   password: string;
-  /** Used for the OTP email greeting and the resend path. */
-  firstName: string;
-  /**
-   * Role-specific fields collected at registration and persisted with the
-   * account once the OTP is verified.
-   */
-  profile: Record<string, unknown>;
-}
-
-/** Cached (Redis) registration payload — password is already hashed. */
-export interface ICachedRegistration {
-  email: string;
-  password: string;
-  firstName: string;
-  profile: Record<string, unknown>;
-}
-
-export interface ICompleteRegistrationInput {
-  requestId: string;
-  role: TRegisterableRole;
-  email: string;
-  otp: string;
+  name: string;
+  acceptTerms: boolean;
+  marketingOptIn?: boolean;
 }
 
 export interface IRequestContext {

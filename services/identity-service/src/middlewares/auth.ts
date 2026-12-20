@@ -3,6 +3,7 @@ import config from "../config/index.js";
 import { ForbiddenError, UnauthorizedError } from "@nexus/errors";
 import verifyToken from "../utils/token/verifyToken.js";
 import { UserRoles } from "../generated/prisma/enums.js";
+import { requireActiveAccount as loadActiveAccount } from "../modules/users/activeAccount.js";
 
 export function authenticate(
   req: Request,
@@ -47,6 +48,30 @@ export function requireRole(...allowedRoles: UserRoles[]) {
       );
     }
 
+    next();
+  };
+}
+
+/**
+ * Fresh account-state gate for authenticated endpoints where a live access
+ * token must not outlive a suspension or deletion (admin moderation, account
+ * deletion). Reads the current user row and rejects suspended/deleted
+ * accounts; the session's active role must still be present on the account.
+ * JWT claims remain minimal — no account state is baked into tokens.
+ */
+export function requireActiveAccount() {
+  return async (
+    req: Request,
+    _res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    const user = await loadActiveAccount(req.user!.id);
+
+    if (!user.role.includes(req.user!.role)) {
+      throw new UnauthorizedError("Invalid account");
+    }
+
+    req.user = { id: user.id, email: user.email, role: req.user!.role };
     next();
   };
 }

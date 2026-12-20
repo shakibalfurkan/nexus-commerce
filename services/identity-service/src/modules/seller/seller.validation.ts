@@ -1,19 +1,17 @@
-import z from "zod";
+import { z } from "zod";
 import { AuthValidation } from "../auth/auth.validation.js";
-import { phoneField } from "../users/profileFields.js";
-import { provisioningBodySchema } from "../users/provisioning.validation.js";
 
 const SellerRegisterRequestSchema = z.object({
-  body: AuthValidation.registrationBodySchema.extend({
-    phone: phoneField.optional(),
-  }),
-});
-
-const provisioningSchema = z.object({
-  body: provisioningBodySchema,
+  body: AuthValidation.registrationBodySchema
+    .extend({
+      acceptTerms: z.boolean().refine((val) => val === true, {
+        message: "You must accept the Terms and Conditions to register",
+      }),
+      marketingOptIn: z.boolean().optional().default(false),
+    })
+    .strict(),
 });
 
 export const SellerValidation = {
   SellerRegisterRequestSchema,
-  provisioningSchema,
 };

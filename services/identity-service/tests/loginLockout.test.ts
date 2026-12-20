@@ -1,9 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { prismaMock, passwordMock } = vi.hoisted(() => ({
+const { prismaMock, redisMock, passwordMock } = vi.hoisted(() => ({
   prismaMock: {
     user: { findUnique: vi.fn() },
     $transaction: vi.fn(),
+  },
+  redisMock: {
+    get: vi.fn(),
+    set: vi.fn(),
+    incr: vi.fn(),
+    expire: vi.fn(),
+    del: vi.fn(),
+    multi: vi.fn(),
   },
   passwordMock: { isPasswordMatched: vi.fn(), hashPassword: vi.fn() },
 }));
@@ -32,15 +40,7 @@ vi.mock("../src/config/index.js", () => ({
   },
 }));
 vi.mock("../src/lib/prisma.js", () => ({ prisma: prismaMock }));
-vi.mock("../src/lib/redis.js", () => ({
-  redis: {
-    get: vi.fn(),
-    set: vi.fn(),
-    setex: vi.fn(),
-    del: vi.fn(),
-    getdel: vi.fn(),
-  },
-}));
+vi.mock("../src/lib/redis.js", () => ({ redis: redisMock }));
 vi.mock("../src/utils/passwordHandler.js", () => ({
   hashPassword: passwordMock.hashPassword,
   isPasswordMatched: passwordMock.isPasswordMatched,
@@ -59,7 +59,6 @@ vi.mock("../src/repositories/user.js", () => ({
   findUserByEmail: vi.fn(),
   findUserById: vi.fn(),
   existsByEmailIncludingDeleted: vi.fn(),
-  createCustomerProfile: vi.fn(),
 }));
 vi.mock("../src/repositories/auditLog.js", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("../src/events/outboxPoller.js", () => ({ triggerOutbox: vi.fn() }));
@@ -89,11 +88,13 @@ vi.mock("../src/modules/admin/admin.service.js", () => ({
 }));
 
 import { verifyCredentials } from "../src/modules/auth/auth.service.js";
+import { identityKeys } from "../src/utils/identityKeys.js";
 
 describe("login lockout and account enumeration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     passwordMock.isPasswordMatched.mockResolvedValue(false);
+    redisMock.get.mockResolvedValue(null);
   });
 
   it("rejects a locked account before running bcrypt", async () => {
@@ -101,14 +102,17 @@ describe("login lockout and account enumeration", () => {
       id: "u1",
       email: "user@example.com",
       passwordHash: "hash",
-      failedLoginAttempts: 5,
-      lockedUntil: new Date(Date.now() + 60_000),
+      role: ["CUSTOMER"],
     });
+    redisMock.get.mockResolvedValue("locked");
 
     await expect(
       verifyCredentials("user@example.com", "password"),
     ).rejects.toThrow("Invalid email or password");
 
+    expect(redisMock.get).toHaveBeenCalledWith(
+      identityKeys.loginLock("u1"),
+    );
     expect(passwordMock.isPasswordMatched).not.toHaveBeenCalled();
   });
 
@@ -124,9 +128,9 @@ describe("login lockout and account enumeration", () => {
       id: "u1",
       email: "user@example.com",
       passwordHash: "hash",
-      failedLoginAttempts: 5,
-      lockedUntil: new Date(Date.now() + 60_000),
+      role: ["CUSTOMER"],
     });
+    redisMock.get.mockResolvedValue("locked");
 
     const lockedError = await verifyCredentials(
       "user@example.com",
@@ -139,5 +143,24 @@ describe("login lockout and account enumeration", () => {
     expect((unknownError as { statusCode: number }).statusCode).toBe(
       (lockedError as { statusCode: number }).statusCode,
     );
+  });
+
+  it("records a failed attempt in Redis, never Postgres", async () => {
+    prismaMock.user.findUnique.mockResolvedValue({
+      id: "u1",
+      email: "user@example.com",
+      passwordHash: "hash",
+      role: ["CUSTOMER"],
+    });
+    redisMock.incr.mockResolvedValue(1);
+
+    await expect(
+      verifyCredentials("user@example.com", "wrong"),
+    ).rejects.toThrow("Invalid email or password");
+
+    expect(redisMock.incr).toHaveBeenCalledWith(
+      identityKeys.loginFailures("u1"),
+    );
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 });

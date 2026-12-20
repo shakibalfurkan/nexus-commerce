@@ -15,7 +15,6 @@ const { refreshRepo, userRepo, verifyTokenMock } = vi.hoisted(() => ({
     findUserByEmail: vi.fn(),
     findUserById: vi.fn(),
     existsByEmailIncludingDeleted: vi.fn(),
-    createCustomerProfile: vi.fn(),
   },
   verifyTokenMock: vi.fn(),
 }));

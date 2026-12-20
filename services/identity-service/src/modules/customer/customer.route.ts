@@ -28,28 +28,6 @@ router.post(
 );
 
 router.post(
-  "/register/verify",
-  rateLimiter({
-    maxRequests: 10,
-    windowSeconds: 300,
-    route: "register-customer-verify",
-  }),
-  validateRequest(AuthValidation.verifyRegistrationSchema),
-  CustomerController.verifyCustomerRegistration,
-);
-
-router.post(
-  "/register/resend-otp",
-  rateLimiter({
-    maxRequests: 3,
-    windowSeconds: 300,
-    route: "register-customer-resend-otp",
-  }),
-  validateRequest(AuthValidation.resendOtpSchema),
-  CustomerController.resendCustomerOtp,
-);
-
-router.post(
   "/login",
   rateLimiter({
     maxRequests: 5,
@@ -61,12 +39,17 @@ router.post(
   CustomerController.loginCustomerApp,
 );
 
-
-
 router.post(
   "/me/become-seller",
-  authenticate, requireRole(UserRoles.CUSTOMER),
+  authenticate,
+  requireRole(UserRoles.CUSTOMER),
+  rateLimiter({
+    maxRequests: 5,
+    windowSeconds: 3600,
+    route: "become-seller",
+  }),
   validateRequest(CustomerValidation.becomeSellerSchema),
   CustomerController.becomeSeller,
 );
+
 export const CustomerRoutes = router;

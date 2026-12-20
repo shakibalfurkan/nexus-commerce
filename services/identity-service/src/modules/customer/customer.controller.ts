@@ -4,12 +4,15 @@ import sendResponse from "../../utils/sendResponse.js";
 import { sendSessionResponse } from "../../utils/sendSessionResponse.js";
 import { readRequestContext } from "../../utils/requestContext.js";
 import { CustomerService } from "./customer.service.js";
-import type { ICustomerRegisterRequestDTO, ProvisionCustomerProfileInput, BecomeSellerInput } from "./customer.interface.js";
+import type {
+  BecomeSellerInput,
+  ICustomerRegisterRequestDTO,
+} from "./customer.interface.js";
 
 const registerCustomer = catchAsync(async (req: Request, res: Response) => {
+  const context = readRequestContext(req);
   const payload: ICustomerRegisterRequestDTO = {
-    firstName: req.body.firstName,
-    lastName: req.body.lastName,
+    name: req.body.name,
     email: req.body.email,
     password: req.body.password,
     confirmPassword: req.body.confirmPassword,
@@ -17,49 +20,16 @@ const registerCustomer = catchAsync(async (req: Request, res: Response) => {
     marketingOptIn: req.body.marketingOptIn,
   };
 
-  await CustomerService.customerRegisterRequest(
+  const result = await CustomerService.customerRegisterRequest(
     payload,
-    readRequestContext(req),
+    context,
   );
 
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: "OTP sent to your email for verification",
-    data: null,
-  });
-});
-
-const verifyCustomerRegistration = catchAsync(
-  async (req: Request, res: Response) => {
-    const context = readRequestContext(req);
-
-    const result = await CustomerService.verifyCustomerRegistration(
-      { email: req.body.email, otp: req.body.otp },
-      context,
-      req.requestId,
-    );
-
-    sendSessionResponse(res, {
-      result,
-      clientType: context.clientType,
-      statusCode: 201,
-      message: "Registration successful",
-    });
-  },
-);
-
-const resendCustomerOtp = catchAsync(async (req: Request, res: Response) => {
-  await CustomerService.resendCustomerRegistrationOtp(
-    req.body.email,
-    readRequestContext(req),
-  );
-
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: "OTP resent to your email",
-    data: null,
+  sendSessionResponse(res, {
+    result,
+    clientType: context.clientType,
+    statusCode: 201,
+    message: "Account created. Verification OTP sent to your email.",
   });
 });
 
@@ -86,29 +56,22 @@ const loginCustomerApp = catchAsync(async (req: Request, res: Response) => {
  */
 const becomeSeller = catchAsync(async (req: Request, res: Response) => {
   const payload: BecomeSellerInput = {
-    firstName: req.body.firstName,
-    lastName: req.body.lastName,
-    phone: req.body.phone,
+    acceptSellerTerms: req.body.acceptSellerTerms,
   };
 
-  const result = await CustomerService.becomeSeller(payload, {
-    id: req.user!.id,
-    email: req.user!.email,
-  });
+  const result = await CustomerService.becomeSeller(payload, req.user!.id);
 
   sendResponse(res, {
     statusCode: 201,
     success: true,
-    message: "Seller role attached to your account. You can now sign in as a seller.",
+    message:
+      "Seller role attached to your account. You can now sign in as a seller.",
     data: result,
   });
 });
 
-
 export const CustomerController = {
   registerCustomer,
   becomeSeller,
-  verifyCustomerRegistration,
-  resendCustomerOtp,
   loginCustomerApp,
 };

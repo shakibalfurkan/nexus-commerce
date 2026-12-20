@@ -6,75 +6,33 @@ import type {
   ICredentialLoginInput,
   IRequestContext,
 } from "../auth/auth.interface.js";
-import type {
-  ISellerRegisterRequestDTO,
-  IVerifyRegistrationDTO,
-} from "./seller.interface.js";
-import * as UserRepository from "../../repositories/user.js";
-import { provisionAccount } from "../users/provisionAccount.js";
-import type { UserResponseDTO } from "../users/user.dto.js";
+import type { ISellerRegisterRequestDTO } from "./seller.interface.js";
 
 /**
- * Seller-app flows. Registration reuses the shared OTP registration core from
- * `modules/auth` (no duplicated OTP logic).
+ * Seller-app flows. Registration reuses the shared self-service core and
+ * assigns `[CUSTOMER, SELLER]` so the same account can also shop on the
+ * customer storefront.
  */
 
 const SELLER_SURFACE = "seller-web";
 
-function toRegistrationProfile(
-  payload: ISellerRegisterRequestDTO,
-): Record<string, unknown> {
-  return {
-    firstName: payload.firstName,
-    lastName: payload.lastName,
-    ...(payload.phone ? { phone: payload.phone } : {}),
-  };
-}
-
 async function sellerRegisterRequest(
   payload: ISellerRegisterRequestDTO,
   context: IRequestContext,
-): Promise<void> {
-  await AuthService.assertClientSurface(SELLER_SURFACE, context);
-
-  await AuthService.startRegistration({
-    role: UserRoles.SELLER,
-    email: payload.email,
-    password: payload.password,
-    firstName: payload.firstName,
-    profile: toRegistrationProfile(payload),
-  });
-}
-
-async function verifySellerRegistration(
-  payload: IVerifyRegistrationDTO,
-  context: IRequestContext,
-  requestId: string,
 ): Promise<IAuthResult> {
   await AuthService.assertClientSurface(SELLER_SURFACE, context);
 
-  return AuthService.completeRegistration({
-    requestId,
-    role: UserRoles.SELLER,
+  return AuthService.registerSelfService({
+    role: [UserRoles.CUSTOMER, UserRoles.SELLER],
+    activeRole: UserRoles.SELLER,
     email: payload.email,
-    otp: payload.otp,
+    password: payload.password,
+    name: payload.name,
+    acceptTerms: payload.acceptTerms,
+    marketingOptIn: payload.marketingOptIn,
   });
 }
 
-async function resendSellerRegistrationOtp(
-  email: string,
-  context: IRequestContext,
-): Promise<void> {
-  await AuthService.assertClientSurface(SELLER_SURFACE, context);
-  await AuthService.resendRegistrationOtp(email, UserRoles.SELLER);
-}
-
-/**
- * An account without the SELLER role is rejected with `NO_SELLER_ROLE`
- * (not a generic 401): the password was already correct, so the dashboard can
- * offer to gain the seller role instead of "wrong password". That flow is
- * `POST /customers/me/become-seller`.
- */
 async function sellerLogin(
   payload: ICredentialLoginInput,
   context: IRequestContext,
@@ -98,7 +56,5 @@ async function sellerLogin(
 
 export const SellerService = {
   sellerRegisterRequest,
-  verifySellerRegistration,
-  resendSellerRegistrationOtp,
   sellerLogin,
 };

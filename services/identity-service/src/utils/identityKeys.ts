@@ -6,10 +6,6 @@ import type { UserRoles } from "../generated/prisma/enums.js";
  * and consumers of a key can never drift apart.
  */
 export const identityKeys = {
-  /** Cached (unverified) registration payload, per role + email. */
-  registration: (role: UserRoles, email: string): string =>
-    `identity:reg:${role}:${email}`,
-
   /** Password-reset token hash → owning user id. */
   passwordResetToken: (tokenHash: string): string =>
     `identity:pwreset:${tokenHash}`,
@@ -21,6 +17,13 @@ export const identityKeys = {
   /** Pending account-restore OTP hash for a user. */
   accountRestore: (userId: string): string => `identity:restore:${userId}`,
 
+  /** Failed-login counter for an account. */
+  loginFailures: (userId: string): string =>
+    `identity:login_failures:${userId}`,
+
+  /** Active login lock for an account. */
+  loginLock: (userId: string): string => `identity:login_lock:${userId}`,
+
   /** One refresh-token family for a credential. */
   refreshToken: (credentialId: string, familyId: string): string =>
     `identity:refresh:${credentialId}:${familyId}`,
@@ -29,3 +32,6 @@ export const identityKeys = {
   refreshTokenFamilyPattern: (credentialId: string): string =>
     `identity:refresh:${credentialId}:*`,
 };
+
+/** Kept for callers that need a role-scoped key; registration caches are gone. */
+export type TIdentityRole = UserRoles;

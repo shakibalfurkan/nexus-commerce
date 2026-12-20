@@ -1,20 +1,12 @@
 /**
- * Seller-app registration fields.
- *
- * Seller-specific data is limited to what the user table can persist (name,
- * phone). Bio and verification belong to catalog-service, so they are not
- * collected here.
+ * Seller-app registration fields. Seller sign-up creates the account with
+ * `[CUSTOMER, SELLER]`; profile/bio live in catalog-service.
  */
 export interface ISellerRegisterRequestDTO {
-  firstName: string;
-  lastName: string;
+  name: string;
   email: string;
   password: string;
   confirmPassword: string;
-  phone?: string | undefined;
-}
-
-export interface IVerifyRegistrationDTO {
-  email: string;
-  otp: string;
+  acceptTerms: boolean;
+  marketingOptIn: boolean;
 }

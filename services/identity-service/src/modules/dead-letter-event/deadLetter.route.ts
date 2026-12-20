@@ -2,7 +2,11 @@ import { Router } from "express";
 import { DeadLetterController } from "./deadLetter.controller.js";
 import { DeadLetterValidation } from "./deadLetter.validation.js";
 import validateRequest from "../../middlewares/validateRequest.js";
-import { authenticate, requireRole } from "../../middlewares/auth.js";
+import {
+  authenticate,
+  requireActiveAccount,
+  requireRole,
+} from "../../middlewares/auth.js";
 import { UserRoles } from "../../generated/prisma/enums.js";
 
 /**
@@ -11,7 +15,11 @@ import { UserRoles } from "../../generated/prisma/enums.js";
  */
 const router: Router = Router();
 
-router.use(authenticate, requireRole(UserRoles.ADMIN, UserRoles.SUPER_ADMIN));
+router.use(
+  authenticate,
+  requireRole(UserRoles.ADMIN, UserRoles.SUPER_ADMIN),
+  requireActiveAccount(),
+);
 
 router.get(
   "/",

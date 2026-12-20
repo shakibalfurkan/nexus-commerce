@@ -1,4 +1,9 @@
-import { BadRequestError } from "@nexus/errors";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  InternalServerError,
+} from "@nexus/errors";
 import { AuthService } from "../auth/auth.service.js";
 import { UserRoles } from "../../generated/prisma/enums.js";
 import type {
@@ -7,94 +12,45 @@ import type {
   IRequestContext,
 } from "../auth/auth.interface.js";
 import type {
-  ICustomerRegisterRequestDTO,
-  IVerifyRegistrationDTO,
   BecomeSellerInput,
-  ProvisionCustomerProfileInput,
+  ICustomerRegisterRequestDTO,
 } from "./customer.interface.js";
-import {
-  ConflictError,
-  ForbiddenError,
-  InternalServerError,
-  NotFoundError,
-} from "@nexus/errors";
 import { prisma } from "../../lib/prisma.js";
 import * as UserRepository from "../../repositories/user.js";
 import { isAdminRole } from "../users/userRoles.js";
+import { requireActiveAccount } from "../users/activeAccount.js";
 import { writeAuditLog } from "../../repositories/auditLog.js";
 import { emitDomainEvent } from "@nexus/kafka";
 import { triggerOutbox } from "../../events/outboxPoller.js";
 import { UserDomainEventTypes } from "@nexus/event-contracts";
-import { provisionAccount } from "../users/provisionAccount.js";
 import type { UserResponseDTO } from "../users/user.dto.js";
 
 /**
- * Customer-app flows. Registration keeps the existing CustomerRegisterRequest
- * shape (name, password confirmation, terms, marketing opt-in) and the existing
- * `identity:reg:CUSTOMER:<email>` cache convention; the OTP mechanics come from the
- * shared auth module.
- *
- * Every entry point takes the request context so the customer surface guard
- * runs exactly once, in one place, per request.
+ * Customer-app flows. Registration creates the account immediately
+ * (`emailVerifiedAt = null`) via the shared `registerSelfService` core and
+ * sends the verification OTP; the customer can browse/cart/address before
+ * verifying. Every entry point guards the customer surface once.
  */
 
 const CUSTOMER_SURFACE = "customer-web";
 
-function toRegistrationProfile(
-  payload: ICustomerRegisterRequestDTO,
-): Record<string, unknown> {
-  return {
-    firstName: payload.firstName,
-    lastName: payload.lastName,
-    acceptTerms: payload.acceptTerms,
-    marketingOptIn: payload.marketingOptIn,
-  };
-}
-
 async function customerRegisterRequest(
   payload: ICustomerRegisterRequestDTO,
   context: IRequestContext,
-): Promise<void> {
-  await AuthService.assertClientSurface(CUSTOMER_SURFACE, context);
-
-  await AuthService.startRegistration({
-    role: UserRoles.CUSTOMER,
-    email: payload.email,
-    password: payload.password,
-    firstName: payload.firstName,
-    profile: toRegistrationProfile(payload),
-  });
-}
-
-async function verifyCustomerRegistration(
-  payload: IVerifyRegistrationDTO,
-  context: IRequestContext,
-  requestId: string,
 ): Promise<IAuthResult> {
   await AuthService.assertClientSurface(CUSTOMER_SURFACE, context);
 
-  return AuthService.completeRegistration({
-    requestId,
-    role: UserRoles.CUSTOMER,
+  return AuthService.registerSelfService({
+    role: [UserRoles.CUSTOMER],
+    activeRole: UserRoles.CUSTOMER,
     email: payload.email,
-    otp: payload.otp,
+    password: payload.password,
+    name: payload.name,
+    acceptTerms: payload.acceptTerms,
+    marketingOptIn: payload.marketingOptIn,
   });
 }
 
-async function resendCustomerRegistrationOtp(
-  email: string,
-  context: IRequestContext,
-): Promise<void> {
-  await AuthService.assertClientSurface(CUSTOMER_SURFACE, context);
-  await AuthService.resendRegistrationOtp(email, UserRoles.CUSTOMER);
-}
-
-/**
- * Dual-role safe: the password is verified once against the shared identity,
- * then this surface only checks that a customer profile exists. A missing one
- * is a distinguishable error (not a 401) so the storefront can offer to create
- * a profile instead of showing "wrong password".
- */
 async function customerLogin(
   payload: ICredentialLoginInput,
   context: IRequestContext,
@@ -108,7 +64,7 @@ async function customerLogin(
 
   if (!credential.role.includes(UserRoles.CUSTOMER)) {
     throw new BadRequestError(
-      "No customer profile exists for this account. Please create one to continue.",
+      "No customer account exists for this email.",
       "NO_CUSTOMER_PROFILE",
     );
   }
@@ -117,19 +73,22 @@ async function customerLogin(
 }
 
 /**
- * Attach the SELLER role to the caller's account in one transaction with the
- * audit log and outbox event. No seller profile row is created — seller identity
- * is the SELLER value in User.role; bio and verification belong to catalog-service.
+ * Attach the SELLER role to the caller's own account in one transaction with
+ * the audit log and outbox event. Requires the seller-terms checkbox; the
+ * flag is recorded in the audit metadata.
  */
 async function becomeSeller(
   payload: BecomeSellerInput,
-  actor: { id: string; email: string },
+  actorId: string,
 ): Promise<UserResponseDTO> {
-  const user = await UserRepository.findUserById(actor.id);
-
-  if (!user) {
-    throw new NotFoundError("User not found", "id");
+  if (!payload.acceptSellerTerms) {
+    throw new BadRequestError(
+      "You must accept the Seller Terms to become a seller",
+      "acceptSellerTerms",
+    );
   }
+
+  const user = await requireActiveAccount(actorId);
 
   if (user.role.some(isAdminRole)) {
     throw new ForbiddenError(
@@ -145,26 +104,29 @@ async function becomeSeller(
   }
 
   await prisma.$transaction(async (tx) => {
-    await UserRepository.addRole(actor.id, UserRoles.SELLER, tx);
+    await UserRepository.addRole(actorId, UserRoles.SELLER, tx);
 
     await writeAuditLog(tx, {
-      actorId: actor.id,
-      action: "SELLER_ROLE_ATTACHED",
-      targetId: actor.id,
+      actorId,
+      action: "user.became_seller",
+      targetId: actorId,
       targetType: "User",
       oldValues: { role: user.role },
       newValues: { role: [...user.role, UserRoles.SELLER] },
+      metadata: {
+        acceptSellerTerms: payload.acceptSellerTerms,
+      },
     });
 
     await emitDomainEvent(tx, {
       eventType: UserDomainEventTypes.SELLER_ROLE_ATTACHED,
-      aggregateId: actor.id,
-      payload: { userId: actor.id, email: actor.email },
+      aggregateId: actorId,
+      payload: { userId: actorId, email: user.email },
     });
   });
   triggerOutbox();
 
-  const updated = await UserRepository.findUserById(actor.id);
+  const updated = await UserRepository.findUserById(actorId);
 
   if (!updated) {
     throw new InternalServerError("Seller role attachment failed");
@@ -176,7 +138,5 @@ async function becomeSeller(
 export const CustomerService = {
   customerRegisterRequest,
   becomeSeller,
-  verifyCustomerRegistration,
-  resendCustomerRegistrationOtp,
   customerLogin,
 };

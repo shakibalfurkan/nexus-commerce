@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { store, redisMock } = vi.hoisted(() => {
+const { store, redisMock, userRepo, provisionAccountMock } = vi.hoisted(() => {
   const store = new Map<string, string>();
   const redisMock = {
     get: vi.fn(async (key: string) => store.get(key) ?? null),
@@ -41,7 +41,14 @@ const { store, redisMock } = vi.hoisted(() => {
       return chain;
     }),
   };
-  return { store, redisMock };
+  const userRepo = {
+    findUserByEmail: vi.fn().mockResolvedValue(null),
+    findUserById: vi.fn(),
+    findUserByIdIncludingDeleted: vi.fn(),
+    existsByEmailIncludingDeleted: vi.fn().mockResolvedValue(false),
+  };
+  const provisionAccountMock = vi.fn();
+  return { store, redisMock, userRepo, provisionAccountMock };
 });
 
 vi.mock("../src/config/index.js", () => ({
@@ -75,17 +82,11 @@ vi.mock("../src/lib/prisma.js", () => ({
 vi.mock("@nexus/kafka", () => ({ emitDomainEvent: vi.fn() }));
 vi.mock("../src/events/outboxPoller.js", () => ({ triggerOutbox: vi.fn() }));
 vi.mock("../src/repositories/auditLog.js", () => ({ writeAuditLog: vi.fn() }));
-vi.mock("../src/repositories/user.js", () => ({
-  findUserByEmail: vi.fn().mockResolvedValue(null),
-  findUserById: vi.fn(),
-  findUserByIdIncludingDeleted: vi.fn(),
-  existsByEmailIncludingDeleted: vi.fn().mockResolvedValue(false),
-  createCustomerProfile: vi.fn(),
-}));
+vi.mock("../src/repositories/user.js", () => userRepo);
 vi.mock("../src/repositories/refreshToken.js", () => ({
   findActiveTokenHash: vi.fn(),
   hashRefreshToken: vi.fn(),
-  issueRefreshToken: vi.fn(),
+  issueRefreshToken: vi.fn().mockResolvedValue({ token: "refresh-token", familyId: "fam" }),
   revokeRefreshToken: vi.fn(),
   revokeTokenFamily: vi.fn(),
   rotateRefreshToken: vi.fn(),
@@ -108,7 +109,7 @@ vi.mock("../src/utils/otp/trackOtpRequests.js", () => ({
   default: vi.fn(async () => true),
 }));
 vi.mock("../src/modules/users/provisionAccount.js", () => ({
-  provisionAccount: vi.fn(),
+  provisionAccount: provisionAccountMock,
 }));
 vi.mock("../src/modules/users/user.service.js", () => ({
   UserService: { restoreUser: vi.fn() },
@@ -134,21 +135,35 @@ const plaintextOtp = "123456";
 const hashedOtp = hmacSha256Hex(plaintextOtp, "internal-secret");
 
 const registration = {
-  role: UserRoles.CUSTOMER,
+  role: [UserRoles.CUSTOMER],
+  activeRole: UserRoles.CUSTOMER,
   email,
   password: "Passw0rd!",
-  firstName: "A",
-  profile: { firstName: "A", lastName: "B", acceptTerms: true },
+  name: "A User",
+  acceptTerms: true,
+  marketingOptIn: true,
+};
+
+const userRow = {
+  id: "u1",
+  email,
+  name: "A User",
+  role: [UserRoles.CUSTOMER],
+  emailVerifiedAt: null,
+  suspendedAt: null,
+  deletedAt: null,
 };
 
 describe("registration OTP hashing", () => {
   beforeEach(() => {
     store.clear();
     vi.clearAllMocks();
+    userRepo.findUserById.mockResolvedValue(userRow);
+    provisionAccountMock.mockResolvedValue(userRow);
   });
 
   it("stores the HMAC of the OTP, never the plaintext", async () => {
-    await AuthService.startRegistration(registration);
+    await AuthService.registerSelfService(registration);
 
     const stored = store.get(otpKeys.otp(email, purpose));
     expect(stored).toBe(hashedOtp);
@@ -156,7 +171,7 @@ describe("registration OTP hashing", () => {
   });
 
   it("verifies the plaintext OTP against the stored hash and consumes it", async () => {
-    await AuthService.startRegistration(registration);
+    await AuthService.registerSelfService(registration);
 
     await expect(verifyOtp(email, plaintextOtp)).resolves.toBeUndefined();
     expect(store.has(otpKeys.otp(email, purpose))).toBe(false);
@@ -169,11 +184,33 @@ describe("registration OTP hashing", () => {
   });
 
   it("hashes the OTP on resend too", async () => {
-    await AuthService.startRegistration(registration);
+    await AuthService.registerSelfService(registration);
     store.delete(otpKeys.otp(email, purpose));
 
-    await AuthService.resendRegistrationOtp(email, UserRoles.CUSTOMER);
+    await AuthService.resendEmailVerification("u1");
 
     expect(store.get(otpKeys.otp(email, purpose))).toBe(hashedOtp);
+  });
+
+  it("creates an unverified account and provisions the marketing consent timestamp", async () => {
+    await AuthService.registerSelfService(registration);
+
+    expect(provisionAccountMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email,
+        name: "A User",
+        role: [UserRoles.CUSTOMER],
+        emailVerifiedAt: null,
+        marketingConsentAt: expect.any(Date),
+        onProvisioned: expect.any(Function),
+      }),
+    );
+  });
+
+  it("rejects registration without accepting the terms", async () => {
+    await expect(
+      AuthService.registerSelfService({ ...registration, acceptTerms: false }),
+    ).rejects.toThrow(/Terms and Conditions/);
+    expect(provisionAccountMock).not.toHaveBeenCalled();
   });
 });

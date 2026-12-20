@@ -21,7 +21,13 @@ vi.mock("../src/lib/prisma.js", () => ({
 
 vi.mock("../src/repositories/user.js", () => ({
   findUserByEmail: vi.fn().mockResolvedValue({ id: "u1", email: "u@example.com" }),
+  findUserByIdIncludingDeleted: vi.fn().mockResolvedValue({
+    id: "u1",
+    email: "u@example.com",
+    deletedAt: null,
+  }),
   findUserByEmailIncludingDeleted: vi.fn(),
+  updatePasswordAndVerifyEmail: vi.fn(),
 }));
 
 vi.mock("../src/repositories/auditLog.js", () => ({
@@ -39,6 +45,15 @@ vi.mock("../src/lib/redis.js", () => ({
     getdel: vi.fn(),
     del: vi.fn(),
   },
+}));
+
+vi.mock("../src/modules/users/user.service.js", () => ({
+  UserService: { restoreUser: vi.fn() },
+}));
+vi.mock("@nexus/kafka", () => ({ emitDomainEvent: vi.fn() }));
+vi.mock("../src/events/outboxPoller.js", () => ({ triggerOutbox: vi.fn() }));
+vi.mock("../src/utils/logger.js", () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
 describe("password reset", () => {
@@ -71,19 +86,24 @@ describe("password reset", () => {
     const revoke = (await import("../src/repositories/refreshToken.js")).revokeAllRefreshTokens as (
       id: string,
     ) => Promise<void>;
+    const updatePassword = (await import("../src/repositories/user.js"))
+      .updatePasswordAndVerifyEmail as (id: string, hash: string, tx: unknown) => Promise<void>;
 
     const token = "0".repeat(64);
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-    const tx = {
-      user: { update: vi.fn().mockResolvedValue({}) },
-      auditLog: { create: vi.fn() },
-      outboxEvent: { create: vi.fn() },
-    };
+    const tx = {};
+
     prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx));
 
     redis.getdel.mockResolvedValueOnce("u1");
     redis.get.mockResolvedValueOnce(tokenHash);
     await AuthService.verifyPasswordReset({ resetToken: token, newPassword: "Passw0rd!" });
+
+    expect(updatePassword).toHaveBeenCalledWith(
+      "u1",
+      expect.any(String),
+      expect.anything(),
+    );
 
     redis.getdel.mockResolvedValueOnce(null);
     await expect(
@@ -120,22 +140,12 @@ describe("password reset", () => {
       get: (key: string) => Promise<string | null>;
       del: (key: string) => Promise<number>;
     };
-    const prisma = (await import("../src/lib/prisma.js")).prisma as {
-      $transaction: (fn: (tx: unknown) => unknown) => Promise<unknown>;
-    };
     const revoke = (await import("../src/repositories/refreshToken.js")).revokeAllRefreshTokens as (
       id: string,
     ) => Promise<void>;
 
     const token = "0".repeat(64);
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-    const tx = {
-      user: { update: vi.fn().mockResolvedValue({}) },
-      auditLog: { create: vi.fn() },
-      outboxEvent: { create: vi.fn() },
-    };
-    prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx));
-
     redis.getdel.mockResolvedValueOnce("u1");
     redis.get.mockResolvedValueOnce(tokenHash);
     await AuthService.verifyPasswordReset({ resetToken: token, newPassword: "Passw0rd!" });

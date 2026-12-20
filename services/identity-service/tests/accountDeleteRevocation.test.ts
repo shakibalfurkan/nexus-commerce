@@ -4,8 +4,9 @@ const { refreshRepo, userRepo } = vi.hoisted(() => ({
   refreshRepo: { revokeAllRefreshTokens: vi.fn() },
   userRepo: {
     findUserById: vi.fn(),
+    findUserByIdIncludingDeleted: vi.fn(),
     softDeleteUser: vi.fn(),
-    hardDeleteUser: vi.fn(),
+    anonymizeUser: vi.fn(),
     restoreUser: vi.fn(),
   },
 }));
@@ -31,6 +32,12 @@ describe("account deletion revokes sessions", () => {
       email: "user@example.com",
       role: ["CUSTOMER"],
     });
+    userRepo.findUserByIdIncludingDeleted.mockResolvedValue({
+      id: "u1",
+      email: "user@example.com",
+      role: ["CUSTOMER"],
+      deletedAt: new Date(),
+    });
   });
 
   it("revokes all refresh families on soft delete", async () => {
@@ -43,7 +50,22 @@ describe("account deletion revokes sessions", () => {
   it("revokes all refresh families on hard delete", async () => {
     await UserService.hardDeleteUser("u1", "admin");
 
-    expect(userRepo.hardDeleteUser).toHaveBeenCalled();
+    expect(userRepo.anonymizeUser).toHaveBeenCalled();
     expect(refreshRepo.revokeAllRefreshTokens).toHaveBeenCalledWith("u1");
+  });
+
+  it("does not revoke sessions when the account was never soft-deleted", async () => {
+    userRepo.findUserByIdIncludingDeleted.mockResolvedValue({
+      id: "u1",
+      email: "user@example.com",
+      role: ["CUSTOMER"],
+      deletedAt: null,
+    });
+
+    await expect(UserService.hardDeleteUser("u1", "admin")).rejects.toThrow(
+      "Account must be deleted before permanent removal",
+    );
+    expect(userRepo.anonymizeUser).not.toHaveBeenCalled();
+    expect(refreshRepo.revokeAllRefreshTokens).not.toHaveBeenCalled();
   });
 });

@@ -1,14 +1,10 @@
 import z from "zod";
-import {
-  emailField,
-  firstNameField,
-  lastNameField,
-} from "../users/profileFields.js";
+import { emailField, nameField } from "../users/accountFields.js";
 
 /**
  * Shared auth validation primitives + the schemas for the surface-agnostic
- * session routes. Field-level primitives (email, phone, names) live in
- * `users/profileFields.ts` so auth and every role module validate them exactly
+ * session routes. Field-level primitives (email, name) live in
+ * `users/accountFields.ts` so auth and every role module validate them exactly
  * once.
  */
 
@@ -51,13 +47,12 @@ const passwordsMatch = (data: {
 
 /**
  * Fields every self-registration form submits. Role modules `.extend()` this
- * with their own fields (phone, terms, marketing opt-in) instead of repeating
- * the shared fields and the password-match refinement.
+ * with their own fields (terms, marketing consent) instead of repeating the
+ * shared fields and the password-match refinement.
  */
 const registrationBodySchema = z
   .object({
-    firstName: firstNameField,
-    lastName: lastNameField,
+    name: nameField,
     email: emailField,
     password: passwordSchema,
     confirmPassword: confirmPasswordField,
@@ -68,9 +63,17 @@ const registrationBodySchema = z
   });
 
 /**
- * Request bodies reused by several surface-agnostic endpoints. `email` and
- * `email + otp` are the only two shapes, so they are declared once.
+ * Login only checks password PRESENCE — never re-validates an existing
+ * credential against the current password policy, otherwise tightening the
+ * policy would lock out every account created under the old one.
  */
+const loginValidationSchema = z.object({
+  body: z.object({
+    email: emailField,
+    password: z.string().min(1, "Password is required"),
+  }),
+});
+
 const emailBodySchema = z.object({
   body: z.object({
     email: emailField,
@@ -84,16 +87,8 @@ const emailOtpBodySchema = z.object({
   }),
 });
 
-/**
- * Login only checks password PRESENCE — never re-validates an existing
- * credential against the current password policy, otherwise tightening the
- * policy would lock out every account created under the old one.
- */
-const loginValidationSchema = z.object({
-  body: z.object({
-    email: emailField,
-    password: z.string().min(1, "Password is required"),
-  }),
+const verifyEmailSchema = z.object({
+  body: z.object({ otp: otpSchema }).strict(),
 });
 
 const requestPasswordResetValidationSchema = emailBodySchema;
@@ -109,19 +104,9 @@ const requestAccountRestoreValidationSchema = emailBodySchema;
 
 const verifyAccountRestoreValidationSchema = emailOtpBodySchema;
 
-/**
- * Registration OTP steps are identical for every self-registerable role; the
- * controller supplies the role, so these bodies are defined once here.
- */
-const verifyRegistrationSchema = emailOtpBodySchema;
-
-const resendOtpSchema = emailBodySchema;
-
 export const AuthValidation = {
   requestAccountRestoreValidationSchema,
   verifyAccountRestoreValidationSchema,
-  verifyRegistrationSchema,
-  resendOtpSchema,
   passwordSchema,
   otpSchema,
   confirmPasswordField,
@@ -130,4 +115,5 @@ export const AuthValidation = {
   loginValidationSchema,
   requestPasswordResetValidationSchema,
   verifyPasswordResetValidationSchema,
+  verifyEmailSchema,
 };

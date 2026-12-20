@@ -6,8 +6,8 @@ import validateRequest from "../../middlewares/validateRequest.js";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
 
 /**
- * Seller-app surface — mounted at `/sellers`, same shape as the customer
- * surface: registration (OTP verified) and login.
+ * Seller-app surface — mounted at `/sellers`. Sign-up creates a
+ * `[CUSTOMER, SELLER]` account immediately and sends the verification OTP.
  */
 const router: Router = Router();
 
@@ -23,28 +23,6 @@ router.post(
 );
 
 router.post(
-  "/register/verify",
-  rateLimiter({
-    maxRequests: 10,
-    windowSeconds: 300,
-    route: "register-seller-verify",
-  }),
-  validateRequest(AuthValidation.verifyRegistrationSchema),
-  SellerController.verifySellerRegistration,
-);
-
-router.post(
-  "/register/resend-otp",
-  rateLimiter({
-    maxRequests: 3,
-    windowSeconds: 300,
-    route: "register-seller-resend-otp",
-  }),
-  validateRequest(AuthValidation.resendOtpSchema),
-  SellerController.resendSellerOtp,
-);
-
-router.post(
   "/login",
   rateLimiter({
     maxRequests: 5,
@@ -55,6 +33,5 @@ router.post(
   validateRequest(AuthValidation.loginValidationSchema),
   SellerController.loginSellerApp,
 );
-
 
 export const SellerRoutes = router;

@@ -22,7 +22,7 @@ const verifyInternalCall = async (
 
   if (
     Number.isNaN(requestTime) ||
-    now - requestTime > INTERNAL_SIGNATURE_WINDOW_MS
+    Math.abs(now - requestTime) > INTERNAL_SIGNATURE_WINDOW_MS
   ) {
     throw new UnauthorizedError("Request timestamp expired");
   }

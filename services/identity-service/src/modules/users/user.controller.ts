@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import catchAsync from "../../utils/catchAsync.js";
 import sendResponse from "../../utils/sendResponse.js";
 import { UserService } from "./user.service.js";
+import { AuthService } from "../auth/auth.service.js";
 
 const getUserById = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
@@ -26,32 +27,9 @@ const getUserById = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-const getUserByEmail = catchAsync(async (req: Request, res: Response) => {
-  const { email } = req.params;
-
-  const result = await UserService.getUserByEmail(email as string);
-
-  if (!result) {
-    sendResponse(res, {
-      statusCode: 404,
-      success: false,
-      message: "User not found",
-      data: null,
-    });
-    return;
-  }
-
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: "User retrieved successfully",
-    data: result,
-  });
-});
-
 const deleteUser = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
-  const actorId: string = req.user?.id ?? "system";
+  const actorId = req.user!.id;
 
   await UserService.deleteUser(id as string, actorId);
 
@@ -65,7 +43,7 @@ const deleteUser = catchAsync(async (req: Request, res: Response) => {
 
 const hardDeleteUser = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
-  const actorId: string = req.user?.id ?? "system";
+  const actorId = req.user!.id;
 
   await UserService.hardDeleteUser(id as string, actorId);
 
@@ -79,14 +57,51 @@ const hardDeleteUser = catchAsync(async (req: Request, res: Response) => {
 
 const restoreUser = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
-  const actorId: string = req.user?.id ?? "system";
+  const actorId = req.user!.id;
 
-  const result = await UserService.restoreUser(id as string, actorId);
+  const result = await UserService.restoreUser(id as string, actorId, true);
 
   sendResponse(res, {
     statusCode: 200,
     success: true,
     message: "User restored successfully",
+    data: result,
+  });
+});
+
+const suspendUser = catchAsync(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const actor = req.user!;
+
+  const result = await UserService.suspendUser(
+    id as string,
+    actor.id,
+    actor.role,
+    req.body.reason,
+  );
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "User suspended successfully",
+    data: result,
+  });
+});
+
+const reinstateUser = catchAsync(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const actor = req.user!;
+
+  const result = await UserService.reinstateUser(
+    id as string,
+    actor.id,
+    actor.role,
+  );
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "User reinstated successfully",
     data: result,
   });
 });
@@ -122,12 +137,66 @@ const deleteMe = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const verifyMyEmail = catchAsync(async (req: Request, res: Response) => {
+  const result = await AuthService.verifyEmail(req.user!.id, req.body.otp);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "Email verified successfully",
+    data: result,
+  });
+});
+
+const resendMyEmailVerification = catchAsync(
+  async (req: Request, res: Response) => {
+    await AuthService.resendEmailVerification(req.user!.id);
+
+    sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "Verification email sent",
+      data: null,
+    });
+  },
+);
+
+/**
+ * Signed internal lookup: fresh account state + default shipping address.
+ * Consumed by catalog-service (shop creation gate) and order-service
+ * (checkout), never exposed through the public gateway.
+ */
+const getAccountStatus = catchAsync(async (req: Request, res: Response) => {
+  const result = await UserService.getAccountStatus(req.params.id as string);
+
+  if (!result) {
+    sendResponse(res, {
+      statusCode: 404,
+      success: false,
+      message: "User not found",
+      data: null,
+    });
+    return;
+  }
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "Account status retrieved successfully",
+    data: result,
+  });
+});
+
 export const UserController = {
   getUserById,
-  getUserByEmail,
   deleteUser,
   hardDeleteUser,
   restoreUser,
+  suspendUser,
+  reinstateUser,
   getUserMe,
   deleteMe,
+  verifyMyEmail,
+  resendMyEmailVerification,
+  getAccountStatus,
 };

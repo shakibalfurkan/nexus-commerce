@@ -1,7 +1,6 @@
 /** Fields collected by the customer registration form. */
 export interface ICustomerRegisterRequestDTO {
-  firstName: string;
-  lastName: string;
+  name: string;
   email: string;
   password: string;
   confirmPassword: string;
@@ -9,26 +8,7 @@ export interface ICustomerRegisterRequestDTO {
   marketingOptIn: boolean;
 }
 
-export interface IVerifyRegistrationDTO {
-  email: string;
-  otp: string;
-}
-
-/** Customer account provisioning inputs. */
-export interface ProvisionCustomerProfileInput {
-  id: string;
-  email: string;
-  password?: string;
-  firstName: string;
-  lastName: string;
-  phone?: string | undefined;
-  avatar?: string | undefined;
-  dateOfBirth?: string | undefined;
-}
-
 /** Authenticated customer attaching the seller role to their own account. */
 export interface BecomeSellerInput {
-  firstName: string;
-  lastName: string;
-  phone?: string | undefined;
+  acceptSellerTerms: boolean;
 }
