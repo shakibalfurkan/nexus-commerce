@@ -1,38 +1,29 @@
-import z from "zod";
+import { z } from "zod";
 import { AuthValidation } from "../auth/auth.validation.js";
-import {
-  emailField,
-  firstNameField,
-  lastNameField,
-  phoneField,
-} from "../users/profileFields.js";
-import { provisioningBodySchema } from "../users/provisioning.validation.js";
+import { emailField, nameField } from "../users/accountFields.js";
 
 const inviteCreationSchema = z.object({
-  body: z.object({
-    email: emailField,
-  }),
+  body: z
+    .object({
+      email: emailField,
+    })
+    .strict(),
 });
 
 /**
- * Invite acceptance: the invitee sets their own password and profile name.
+ * Invite acceptance: the invitee sets their own password and display name.
  * The email comes from the invite record, never from the request body.
  */
 const inviteAcceptSchema = z.object({
-  body: z.object({
-    password: AuthValidation.passwordSchema,
-    firstName: firstNameField,
-    lastName: lastNameField,
-    phone: phoneField.optional(),
-  }),
-});
-
-const provisioningSchema = z.object({
-  body: provisioningBodySchema,
+  body: z
+    .object({
+      password: AuthValidation.passwordSchema,
+      name: nameField,
+    })
+    .strict(),
 });
 
 export const AdminValidation = {
   inviteCreationSchema,
-  provisioningSchema,
   inviteAcceptSchema,
 };

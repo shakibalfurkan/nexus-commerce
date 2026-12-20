@@ -2,16 +2,13 @@
  * Admin surface.
  *
  * Admin accounts can never self-register: the only creation path is consuming a
- * single-use invite. Invite *creation* is a SUPER_ADMIN-guarded action inside
- * this module — a dedicated `superAdmin/` module for one route would be
- * indirection without a consumer.
+ * single-use invite. Invite creation is a SUPER_ADMIN-guarded action inside
+ * this module.
  */
 
 export interface IAdminInviteAcceptDTO {
   password: string;
-  firstName: string;
-  lastName: string;
-  phone?: string | undefined;
+  name: string;
 }
 
 export interface ICreatedAdminInvite {
@@ -30,13 +27,4 @@ export interface IInviteValidationResult {
   status: TInviteValidationStatus;
   email?: string;
   expiresAt?: string;
-}
-
-export interface ProvisionAdminProfileInput {
-  id: string;
-  email: string;
-  password?: string;
-  firstName: string;
-  lastName: string;
-  phone?: string | undefined;
 }

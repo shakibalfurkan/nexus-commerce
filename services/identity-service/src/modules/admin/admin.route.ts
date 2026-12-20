@@ -4,7 +4,11 @@ import { AdminValidation } from "./admin.validation.js";
 import { AuthValidation } from "../auth/auth.validation.js";
 import validateRequest from "../../middlewares/validateRequest.js";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
-import { authenticate, requireRole } from "../../middlewares/auth.js";
+import {
+  authenticate,
+  requireActiveAccount,
+  requireRole,
+} from "../../middlewares/auth.js";
 import { UserRoles } from "../../generated/prisma/enums.js";
 
 /**
@@ -39,6 +43,7 @@ router.post(
   }),
   authenticate,
   requireRole(UserRoles.SUPER_ADMIN),
+  requireActiveAccount(),
   validateRequest(AdminValidation.inviteCreationSchema),
   AdminController.createInvite,
 );

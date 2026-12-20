@@ -5,9 +5,7 @@ import { prisma } from "../../lib/prisma.js";
 import { hashPassword } from "../../utils/passwordHandler.js";
 import { emitDomainEvent } from "@nexus/kafka";
 import { triggerOutbox } from "../../events/outboxPoller.js";
-import {
-  AuthDomainEventTypes,
-} from "@nexus/event-contracts";
+import { AuthDomainEventTypes } from "@nexus/event-contracts";
 import { UserRoles } from "../../generated/prisma/enums.js";
 import * as AdminInviteRepository from "../../repositories/adminInvite.js";
 import { AuthService } from "../auth/auth.service.js";
@@ -33,8 +31,7 @@ import { hashSha256Hex } from "../../utils/crypto.js";
  * invite consumption.
  *
  * Invites live in PostgreSQL, not Redis: they are an audit trail (who invited,
- * when, status history) that ephemeral TTL storage would lose, and the volume is
- * far below where Redis's performance would matter.
+ * when, status history) that ephemeral TTL storage would lose.
  */
 
 const ADMIN_SURFACE = "admin-web";
@@ -90,22 +87,17 @@ async function adminLogin(
  * Creates a single-use invite and emails the link through the existing
  * notification pathway (outbox → notification-service). Only the token hash is
  * persisted; the raw token exists solely inside the emailed link.
+ *
+ * Re-inviting an email revokes the previous PENDING invite(s) in the same
+ * transaction before writing the new one.
  */
 async function createInvite(
   email: string,
   invitedById: string,
 ): Promise<ICreatedAdminInvite> {
-  // Email is normalized (trimmed + lowercased) at the Zod boundary by the
-  // invite-creation schema. Normalize here too so any direct caller writes a
-  // lowercase email that the users check constraint accepts. Invite lookups
-  // (accept/validate) match on tokenHash, so invite email case never leaks
-  // into auth decisions.
   const normalizedEmail = normalizeEmail(email);
 
-  const existingAccount = await UserRepository.findUserByEmail(
-    normalizedEmail,
-  );
-  if (existingAccount) {
+  if (await UserRepository.existsByEmailIncludingDeleted(normalizedEmail)) {
     throw new ConflictError(
       "An account with this email address already exists",
       "email",
@@ -118,6 +110,21 @@ async function createInvite(
   const inviteLink = `${config.admin_client_url}/accept-invite?token=${rawToken}`;
 
   const createdInvite = await prisma.$transaction(async (tx) => {
+    const revokedCount =
+      await AdminInviteRepository.revokePendingByEmail(normalizedEmail, tx);
+
+    if (revokedCount > 0) {
+      await writeAuditLog(tx, {
+        actorId: invitedById,
+        action: "ADMIN_INVITE_REVOKED",
+        targetId: normalizedEmail,
+        targetType: "AdminInvite",
+        oldValues: { status: "PENDING" },
+        newValues: { status: "REVOKED" },
+        metadata: { email: normalizedEmail, revokedCount },
+      });
+    }
+
     const invite = await AdminInviteRepository.create(
       { email: normalizedEmail, tokenHash, invitedById, expiresAt },
       tx,
@@ -157,10 +164,8 @@ async function createInvite(
 
 /**
  * Read-only validation so the admin setup form can render an "expired or
- * invalid invite" state before asking for a password. Expiry is derived
- * from `expiresAt`; a pending invite past its expiry is reported as
- * `INVALID` — pending invites are never flipped to `EXPIRED` (that enum
- * value no longer exists).
+ * invalid invite" state before asking for a password. Expiry is derived from
+ * `expiresAt`; a pending invite past its expiry is reported as `INVALID`.
  */
 async function validateInvite(
   rawToken: string,
@@ -177,7 +182,7 @@ async function validateInvite(
     return { valid: false, status: "CONSUMED" };
   }
 
-  if (invite.expiresAt <= new Date()) {
+  if (invite.status !== "PENDING" || invite.expiresAt <= new Date()) {
     return { valid: false, status: "INVALID" };
   }
 
@@ -192,12 +197,14 @@ async function validateInvite(
 /**
  * Consumes an invite: creates the ADMIN credential and marks the invite
  * CONSUMED in the SAME transaction, so there is no window in which the token is
- * spent but the account does not exist.
+ * spent but the account does not exist. Acceptance rejects any existing
+ * account for that email (including soft-deleted ones, whose email stays
+ * reserved).
  */
 async function acceptInvite(
   rawToken: string,
   payload: IAdminInviteAcceptDTO,
-  requestId: string,
+  _requestId: string,
 ): Promise<{ id: string; email: string }> {
   const invite = await AdminInviteRepository.findByTokenHash(
     hashInviteToken(rawToken),
@@ -217,23 +224,31 @@ async function acceptInvite(
     );
   }
 
+  if (await UserRepository.existsByEmailIncludingDeleted(invite.email)) {
+    throw new ConflictError(
+      "An account with this email address already exists",
+      "email",
+    );
+  }
+
   const hashedPassword = await hashPassword(
     payload.password,
     config.bcrypt_salt_round,
   );
 
   const id = crypto.randomUUID();
+  const now = new Date();
 
   await provisionAccount({
     id,
     email: invite.email,
     password: hashedPassword,
-    role: UserRoles.ADMIN,
+    name: payload.name.trim(),
+    role: [UserRoles.ADMIN],
     actorId: id,
-    firstName: payload.firstName,
-    lastName: payload.lastName,
-    ...(payload.phone ? { phone: payload.phone } : {}),
-    createRoleProfile: async (tx) => {
+    termsAcceptedAt: now,
+    emailVerifiedAt: now,
+    onProvisioned: async (tx) => {
       const consumed = await AdminInviteRepository.markConsumed(
         invite.id,
         id,
