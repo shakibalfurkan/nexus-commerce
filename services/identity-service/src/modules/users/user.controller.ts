@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
-import catchAsync from "../../utils/catchAsync.js";
-import sendResponse from "../../utils/sendResponse.js";
+import { catchAsync } from "@nexus/service-kit";
+import { sendResponse } from "@nexus/service-kit";
 import { UserService } from "./user.service.js";
 import { AuthService } from "../auth/auth.service.js";
 
