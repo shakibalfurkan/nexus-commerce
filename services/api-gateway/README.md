@@ -25,12 +25,14 @@ Single entry point for all Nexus Commerce client requests.
 
 Copy `.env.example` to `.env` and configure:
 
-| Variable                    | Description                   |
-| --------------------------- | ----------------------------- |
-| `IDENTITY_SERVICE_URL`      | Identity service internal URL |
-| `REDIS_URL`                 | Redis connection string       |
-| `ALLOWED_ORIGINS`           | CORS allowed origins          |
-| `CIRCUIT_BREAKER_THRESHOLD` | Failure threshold for breaker |
+| Variable                    | Description                      |
+| --------------------------- | -------------------------------- |
+| `IDENTITY_SERVICE_URL`      | Identity service internal URL    |
+| `CATALOG_SERVICE_URL`       | Catalog service internal URL     |
+| `ORDER_SERVICE_URL`         | Order service internal URL       |
+| `REDIS_DATABASE_URL`        | Redis connection string          |
+| `ALLOWED_ORIGINS`           | CORS allowed origins             |
+| `CIRCUIT_BREAKER_THRESHOLD` | Failure threshold for breaker    |
 
 Full list available in `.env.example`.
 
@@ -54,10 +56,24 @@ See root-level Docker Compose for multi-service orchestration.
 
 ## API Endpoints
 
-| Method | Path                  | Description                 |
-| ------ | --------------------- | --------------------------- |
-| All    | `/identity-service/*` | Proxied to identity-service |
+| Method | Path                                   | Description                                      |
+| ------ | -------------------------------------- | ------------------------------------------------ |
+| All    | `/identity-service/*`                  | Proxied to identity-service                      |
+| All    | `/catalog-service/*`                   | Proxied to catalog-service                       |
+| All    | `/order-service/*`                     | Proxied to order-service                         |
+| POST   | `/order-service/api/v1/payments/webhook` | Raw Stripe webhook forwarded unchanged         |
 
-Catalog and order routes will be added when those services exist. The gateway
-remains the only public entrypoint; downstream services are never exposed
-directly.
+`/api/v1/internal/*` paths on every proxied service are blocked with `404`
+before reaching the upstream. Proxies are mounted before any body parser, so
+the Stripe webhook receives the exact raw bytes and `Stripe-Signature` header.
+The gateway remains the only public entrypoint; downstream services are never
+exposed directly.
+
+## Tests
+
+```bash
+pnpm --filter api-gateway test
+```
+
+The proxy test proves the Stripe webhook raw body and signature header pass
+through unchanged while internal paths are blocked.

@@ -74,4 +74,9 @@ export const registerProxies = (app: Application): void => {
     blockInternalOnlyPaths,
     buildProxy(config.catalog_service_url!),
   );
+  app.use(
+    "/order-service",
+    blockInternalOnlyPaths,
+    buildProxy(config.order_service_url!),
+  );
 };

@@ -26,6 +26,8 @@ const config = {
 
   catalog_service_url: process.env.CATALOG_SERVICE_URL || "",
 
+  order_service_url: process.env.ORDER_SERVICE_URL || "",
+
   allowed_origins:
     process.env.ALLOWED_ORIGINS?.split(",").map((origin) => origin.trim()) ??
     [],
