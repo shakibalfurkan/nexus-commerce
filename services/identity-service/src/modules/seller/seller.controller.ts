@@ -1,13 +1,13 @@
 import type { Request, Response } from "express";
-import catchAsync from "../../utils/catchAsync.js";
+import { catchAsync } from "@nexus/service-kit";
 import { sendSessionResponse } from "../../utils/sendSessionResponse.js";
 import { readRequestContext } from "../../utils/requestContext.js";
+import type { IRegisterSelfServiceRequestDTO } from "../auth/auth.interface.js";
 import { SellerService } from "./seller.service.js";
-import type { ISellerRegisterRequestDTO } from "./seller.interface.js";
 
 const registerSeller = catchAsync(async (req: Request, res: Response) => {
   const context = readRequestContext(req);
-  const payload: ISellerRegisterRequestDTO = {
+  const payload: IRegisterSelfServiceRequestDTO = {
     name: req.body.name,
     email: req.body.email,
     password: req.body.password,

@@ -63,6 +63,22 @@ const registrationBodySchema = z
   });
 
 /**
+ * Full body for customer and seller self-service registration. The role
+ * modules only differ in which roles the account receives; the submitted form
+ * and its consent rules are identical.
+ */
+const selfServiceRegistrationSchema = z.object({
+  body: registrationBodySchema
+    .extend({
+      acceptTerms: z.boolean().refine((val) => val === true, {
+        message: "You must accept the Terms and Conditions to register",
+      }),
+      marketingOptIn: z.boolean().optional().default(false),
+    })
+    .strict(),
+});
+
+/**
  * Login only checks password PRESENCE — never re-validates an existing
  * credential against the current password policy, otherwise tightening the
  * policy would lock out every account created under the old one.
@@ -112,6 +128,7 @@ export const AuthValidation = {
   confirmPasswordField,
   passwordsMatch,
   registrationBodySchema,
+  selfServiceRegistrationSchema,
   loginValidationSchema,
   requestPasswordResetValidationSchema,
   verifyPasswordResetValidationSchema,

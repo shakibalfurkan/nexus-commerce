@@ -4,9 +4,13 @@ import { UserRoles } from "../../generated/prisma/enums.js";
 import type {
   IAuthResult,
   ICredentialLoginInput,
+  IRegisterSelfServiceRequestDTO,
   IRequestContext,
 } from "../auth/auth.interface.js";
-import type { ISellerRegisterRequestDTO } from "./seller.interface.js";
+import {
+  CLIENT_SURFACE,
+  type TClientSurface,
+} from "../../config/clientSurfaces.js";
 
 /**
  * Seller-app flows. Registration reuses the shared self-service core and
@@ -14,10 +18,10 @@ import type { ISellerRegisterRequestDTO } from "./seller.interface.js";
  * customer storefront.
  */
 
-const SELLER_SURFACE = "seller-web";
+const SELLER_SURFACE: TClientSurface = CLIENT_SURFACE.SELLER;
 
 async function sellerRegisterRequest(
-  payload: ISellerRegisterRequestDTO,
+  payload: IRegisterSelfServiceRequestDTO,
   context: IRequestContext,
 ): Promise<IAuthResult> {
   await AuthService.assertClientSurface(SELLER_SURFACE, context);

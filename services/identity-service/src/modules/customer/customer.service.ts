@@ -9,13 +9,15 @@ import { UserRoles } from "../../generated/prisma/enums.js";
 import type {
   IAuthResult,
   ICredentialLoginInput,
+  IRegisterSelfServiceRequestDTO,
   IRequestContext,
 } from "../auth/auth.interface.js";
-import type {
-  BecomeSellerInput,
-  ICustomerRegisterRequestDTO,
-} from "./customer.interface.js";
+import type { BecomeSellerInput } from "./customer.interface.js";
 import { prisma } from "../../lib/prisma.js";
+import {
+  CLIENT_SURFACE,
+  type TClientSurface,
+} from "../../config/clientSurfaces.js";
 import * as UserRepository from "../../repositories/user.js";
 import { isAdminRole } from "../users/userRoles.js";
 import { requireActiveAccount } from "../users/activeAccount.js";
@@ -32,10 +34,10 @@ import type { UserResponseDTO } from "../users/user.dto.js";
  * verifying. Every entry point guards the customer surface once.
  */
 
-const CUSTOMER_SURFACE = "customer-web";
+const CUSTOMER_SURFACE: TClientSurface = CLIENT_SURFACE.CUSTOMER;
 
 async function customerRegisterRequest(
-  payload: ICustomerRegisterRequestDTO,
+  payload: IRegisterSelfServiceRequestDTO,
   context: IRequestContext,
 ): Promise<IAuthResult> {
   await AuthService.assertClientSurface(CUSTOMER_SURFACE, context);

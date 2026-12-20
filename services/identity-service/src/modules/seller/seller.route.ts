@@ -1,8 +1,7 @@
 import { Router } from "express";
 import { SellerController } from "./seller.controller.js";
-import { SellerValidation } from "./seller.validation.js";
 import { AuthValidation } from "../auth/auth.validation.js";
-import validateRequest from "../../middlewares/validateRequest.js";
+import { validateRequest } from "@nexus/service-kit";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
 
 /**
@@ -18,7 +17,7 @@ router.post(
     windowSeconds: 300,
     route: "register-seller",
   }),
-  validateRequest(SellerValidation.SellerRegisterRequestSchema),
+  validateRequest(AuthValidation.selfServiceRegistrationSchema),
   SellerController.registerSeller,
 );
 

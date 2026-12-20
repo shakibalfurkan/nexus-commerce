@@ -2,7 +2,7 @@ import { Router } from "express";
 import { CustomerController } from "./customer.controller.js";
 import { CustomerValidation } from "./customer.validation.js";
 import { AuthValidation } from "../auth/auth.validation.js";
-import validateRequest from "../../middlewares/validateRequest.js";
+import { validateRequest } from "@nexus/service-kit";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
 import { authenticate, requireRole } from "../../middlewares/auth.js";
 import { UserRoles } from "../../generated/prisma/enums.js";
@@ -23,7 +23,7 @@ router.post(
     windowSeconds: 300,
     route: "register-customer",
   }),
-  validateRequest(CustomerValidation.CustomerRegisterRequestSchema),
+  validateRequest(AuthValidation.selfServiceRegistrationSchema),
   CustomerController.registerCustomer,
 );
 
