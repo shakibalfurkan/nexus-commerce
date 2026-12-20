@@ -23,6 +23,7 @@
     "@nexus/kafka": "workspace:*",
     "@nexus/logger": "workspace:*",
     "@nexus/redis": "workspace:*",
+    "@nexus/service-kit": "workspace:*",
     "@nexus/shared-types": "workspace:*",
     "@nexus/shared-utils": "workspace:*",
     "cloudinary": "^2.7.0",

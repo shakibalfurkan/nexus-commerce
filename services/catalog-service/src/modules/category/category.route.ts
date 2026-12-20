@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authenticate, requireRole } from "../../middlewares/auth.js";
-import validateRequest from "../../middlewares/validateRequest.js";
+import { validateRequest } from "@nexus/service-kit";
 import { CategoryController } from "./category.controller.js";
 import { CategoryValidation } from "./category.validation.js";
 

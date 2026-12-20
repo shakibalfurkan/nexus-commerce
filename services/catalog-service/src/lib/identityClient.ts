@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ServiceUnavailableError } from "@nexus/errors";
 import config from "../config/index.js";
-import { hmacSha256Hex } from "../utils/crypto.js";
+import { hmacSha256Hex, retryWithBackoff } from "@nexus/service-kit";
 import logger from "../utils/logger.js";
 import { CircuitBreaker } from "../resilience/circuitBreaker.js";
 
@@ -66,10 +66,6 @@ class NonRetryableIdentityError extends Error {
     super(message);
     this.name = "NonRetryableIdentityError";
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function signStatusRequest(path: string, timestamp: string): string {
@@ -148,23 +144,6 @@ async function fetchAccountStatusOnce(
   return parsed.data.data;
 }
 
-async function fetchAccountStatusWithRetries(
-  userId: string,
-): Promise<IdentityAccountStatus> {
-  let lastError: unknown;
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    try {
-      return await fetchAccountStatusOnce(userId);
-    } catch (error) {
-      lastError = error;
-      const retryable = error instanceof RetryableIdentityError;
-      if (!retryable || attempt === MAX_ATTEMPTS) break;
-      await sleep(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1));
-    }
-  }
-  throw lastError;
-}
-
 const identityCircuitBreaker = new CircuitBreaker({
   failureThreshold: CIRCUIT_FAILURE_THRESHOLD,
   resetTimeoutMs: CIRCUIT_RESET_TIMEOUT_MS,
@@ -180,7 +159,11 @@ async function getAccountStatus(
 ): Promise<IdentityAccountStatus> {
   try {
     return await identityCircuitBreaker.execute(() =>
-      fetchAccountStatusWithRetries(userId),
+      retryWithBackoff(() => fetchAccountStatusOnce(userId), {
+        maxAttempts: MAX_ATTEMPTS,
+        baseDelayMs: BASE_RETRY_DELAY_MS,
+        shouldRetry: (error) => error instanceof RetryableIdentityError,
+      }),
     );
   } catch (error) {
     logger.error("Identity account-status lookup failed — failing closed", {

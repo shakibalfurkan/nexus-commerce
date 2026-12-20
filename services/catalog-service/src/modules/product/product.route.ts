@@ -2,7 +2,7 @@ import { Router } from "express";
 import { authenticate, requireRole } from "../../middlewares/auth.js";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
 import { uploadImages } from "../../middlewares/uploadImages.js";
-import validateRequest from "../../middlewares/validateRequest.js";
+import { validateRequest } from "@nexus/service-kit";
 import { ProductController } from "./product.controller.js";
 import { ProductValidation } from "./product.validation.js";
 

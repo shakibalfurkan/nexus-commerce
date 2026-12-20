@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
-import catchAsync from "../../utils/catchAsync.js";
-import sendResponse from "../../utils/sendResponse.js";
+import { catchAsync } from "@nexus/service-kit";
+import { sendResponse } from "@nexus/service-kit";
 import { BadRequestError } from "@nexus/errors";
 import { stagedFiles } from "../../middlewares/uploadImages.js";
 import { ShopService } from "./shop.service.js";

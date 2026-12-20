@@ -1,4 +1,4 @@
-import type { UserRole } from "../utils/token/tokenTypes.js";
+import type { UserRole } from "@nexus/service-kit";
 
 type TUser = {
   id: string;
