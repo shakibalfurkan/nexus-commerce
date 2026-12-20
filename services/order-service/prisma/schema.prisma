@@ -1,0 +1,245 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// order_db owns cart-adjacent order state, inventory, payments and the
+// append-only payment ledger. Cart line items are ephemeral and live in Redis.
+// Payments stay inside the payments module boundary (repositories are only
+// imported by PaymentService) and all tables share the `public` schema so
+// checkout, inventory and payment writes commit in one PostgreSQL transaction.
+
+// ─── Orders ───
+
+model Order {
+  id                 String        @id @default(uuid())
+  orderNumber        String        @unique
+  userId             String
+  customerEmail      String
+  status             OrderStatus   @default(PENDING_PAYMENT)
+  currency           String        @db.Char(3)
+  subtotalAmountMinor Int
+  shippingAmountMinor Int          @default(0)
+  totalAmountMinor   Int
+  shippingAddress    Json
+  cancelReason       String?
+  expiresAt          DateTime
+  paidAt             DateTime?
+  cancelledAt        DateTime?
+  refundedAt         DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  sellerOrders SellerOrder[]
+  items        OrderItem[]
+  payment      Payment?
+
+  @@index([userId, createdAt])
+  @@index([status, expiresAt])
+  @@map("orders")
+}
+
+model SellerOrder {
+  id                 String            @id @default(uuid())
+  orderId            String
+  sellerId           String
+  shopId             String
+  status             SellerOrderStatus @default(PENDING_PAYMENT)
+  subtotalAmountMinor Int
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  order Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  items OrderItem[]
+
+  @@index([sellerId, createdAt])
+  @@index([orderId])
+  @@map("seller_orders")
+}
+
+model OrderItem {
+  id             String  @id @default(uuid())
+  orderId        String
+  sellerOrderId  String
+  productId      String
+  shopId         String
+  sellerId       String
+  title          String
+  slug           String
+  firstImage     String?
+  unitPriceMinor Int
+  currency       String  @db.Char(3)
+  quantity       Int
+  lineTotalMinor Int
+  createdAt      DateTime @default(now())
+
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  sellerOrder SellerOrder @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([sellerOrderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+// ─── Inventory (reservations are derived from unexpired PENDING orders) ───
+
+model InventoryItem {
+  productId   String   @id
+  sellerId    String
+  stockOnHand Int      @default(0)
+  version     Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([sellerId])
+  @@map("inventory_items")
+}
+
+model WebhookEvent {
+  id          String   @id @default(uuid())
+  provider    String
+  eventId     String
+  eventType   String
+  processedAt DateTime @default(now())
+
+  @@unique([provider, eventId])
+  @@index([processedAt])
+  @@map("webhook_events")
+}
+
+// ─── Idempotency (checkout + admin refund) ───
+
+model IdempotencyKey {
+  id           String           @id @default(uuid())
+  userId       String
+  scope        IdempotencyScope
+  keyHash      String
+  requestHash  String
+  statusCode   Int
+  responseBody Json
+  createdAt    DateTime         @default(now())
+
+  @@unique([userId, scope, keyHash])
+  @@index([createdAt])
+  @@map("idempotency_keys")
+}
+
+// ─── Outbox (shared @nexus/kafka OutboxPoller shape) ───
+
+model OutboxEvent {
+  id          String       @id @default(uuid())
+  aggregateId String
+  eventType   String
+  payload     Json
+  traceparent String?
+
+  status      OutboxStatus @default(PENDING)
+  retryCount  Int          @default(0)
+  maxRetries  Int          @default(5)
+  lastError   String?
+  lockedAt    DateTime?
+  lockedBy    String?
+  processedAt DateTime?
+  createdAt   DateTime     @default(now())
+
+  @@index([status, lockedAt, createdAt], name: "idx_outbox_polling")
+  @@map("outbox_events")
+}
+
+// ─── Payments (payments module boundary) ───
+
+model Payment {
+  id                String        @id @default(uuid())
+  orderId           String        @unique
+  userId            String
+  amountMinor       Int
+  currency          String        @db.Char(3)
+  status            PaymentStatus @default(PENDING)
+  provider          String
+  providerPaymentId String?       @unique
+  failureReason     String?
+  failedAt          DateTime?
+  providerRefundId  String?
+  succeededAt       DateTime?
+  refundedAt        DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  order         Order                @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  ledgerEntries PaymentLedgerEntry[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("payments")
+}
+
+// Append-only financial ledger. UPDATE/DELETE are rejected by a database
+// trigger in prisma/constraints.sql. Amounts are always positive; direction
+// is carried by `type` (CHARGE credits the platform, REFUND returns funds).
+model PaymentLedgerEntry {
+  id              String          @id @default(uuid())
+  paymentId       String
+  orderId         String
+  type            LedgerEntryType
+  amountMinor     Int
+  currency        String          @db.Char(3)
+  providerReference String?
+  idempotencyKey  String          @unique
+  createdAt       DateTime        @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, createdAt])
+  @@index([orderId])
+  @@map("payment_ledger_entries")
+}
+
+// ─── Enums ───
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum SellerOrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  CANCELLED
+  REFUNDED
+}
+
+enum LedgerEntryType {
+  CHARGE
+  REFUND
+}
+
+enum IdempotencyScope {
+  CHECKOUT
+  ADMIN_REFUND
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  DEAD
+}
