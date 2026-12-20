@@ -44,6 +44,11 @@ export async function findById(
   return ShopModel.findById(id).session(session ?? null).exec();
 }
 
+export async function findByIds(ids: string[]): Promise<ShopDocument[]> {
+  if (ids.length === 0) return [];
+  return ShopModel.find({ _id: { $in: ids } }).exec();
+}
+
 export async function findByOwnerId(
   ownerId: string,
   session?: ClientSession,

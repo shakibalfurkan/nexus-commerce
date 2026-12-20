@@ -96,6 +96,8 @@ describe("POST /internal/products/batch", () => {
       priceCurrency: "USD",
       firstImage: "https://example.com/a.jpg",
       status: "ACTIVE",
+      shopStatus: "PENDING",
+      shopAccountHidden: false,
     });
     expect(res.body.data.missingIds).toEqual([missing]);
   });

@@ -32,6 +32,11 @@ in-memory single-node replSet (`mongodb-memory-server`); set
 | Admins | categories CRUD under `/admins/categories`; `GET /admins/shops`, `PATCH /admins/shops/:id/status`; `GET /admins/products`, `PATCH /admins/products/:id/status`; `GET /admins/reviews`, `PATCH /admins/reviews/:id/status` |
 | Internal | `POST /internal/products/batch` (HMAC) |
 
+`POST /internal/products/batch` snapshots include `shopStatus` and
+`shopAccountHidden` so callers can reject products from non-`ACTIVE` or
+account-hidden shops. A missing referenced shop fails closed as
+`shopStatus: "MISSING"`, `shopAccountHidden: true`.
+
 Auth: identity-service JWT (cookie or Bearer; role from the token's active
 role). Ownership always from the token subject.
 

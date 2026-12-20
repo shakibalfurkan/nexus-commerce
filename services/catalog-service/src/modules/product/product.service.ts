@@ -447,12 +447,17 @@ export interface ProductSnapshot {
   ratingAvg: number;
   ratingCount: number;
   version: number;
+  shopStatus: string;
+  shopAccountHidden: boolean;
 }
 
 async function getProductSnapshots(
   productIds: string[],
 ): Promise<{ items: ProductSnapshot[]; missingIds: string[] }> {
   const found = await ProductRepository.findByIds(productIds);
+  const shopIds = [...new Set(found.map((p) => String(p.shopId)))];
+  const shops = await ShopRepository.findByIds(shopIds);
+  const shopById = new Map(shops.map((shop) => [String(shop._id), shop]));
   const byId = new Map(found.map((p) => [String(p._id), p]));
   const items: ProductSnapshot[] = [];
   const missingIds: string[] = [];
@@ -462,6 +467,7 @@ async function getProductSnapshots(
       missingIds.push(id);
       continue;
     }
+    const shop = shopById.get(String(product.shopId));
     items.push({
       productId: String(product._id),
       title: product.title,
@@ -476,6 +482,8 @@ async function getProductSnapshots(
       ratingAvg: product.ratingAvg,
       ratingCount: product.ratingCount,
       version: product.version,
+      shopStatus: shop?.status ?? "MISSING",
+      shopAccountHidden: shop ? shop.accountHidden === true : true,
     });
   }
   return { items, missingIds };
