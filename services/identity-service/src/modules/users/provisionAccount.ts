@@ -12,18 +12,21 @@ import type { UserResponseDTO } from "./user.dto.js";
 export interface ProvisionAccountInput {
   id: string;
   email: string;
-  password?: string;
-  role: UserRoles;
+  /** Already hashed at the boundary. */
+  password: string;
+  name: string;
+  role: UserRoles[];
   actorId: string;
-  firstName: string;
-  lastName: string;
-  phone?: string;
-  avatar?: string;
+  termsAcceptedAt: Date;
+  emailVerifiedAt?: Date | null;
+  marketingConsentAt?: Date | null;
+  avatar?: string | null;
   ipAddress?: string;
   userAgent?: string;
   /** Overrides the USER_CREATED audit action (e.g. SUPER_ADMIN_BOOTSTRAPPED). */
   auditAction?: string;
-  createRoleProfile: (tx: PrismaTransaction) => Promise<unknown>;
+  /** Runs inside the provisioning transaction (e.g. consume an invite). */
+  onProvisioned?: (tx: PrismaTransaction) => Promise<void>;
 }
 
 export async function provisionAccount(
@@ -52,17 +55,18 @@ export async function provisionAccount(
       {
         id: input.id,
         email: input.email,
-        password: input.password as string,
+        password: input.password,
+        name: input.name,
         role: input.role,
-        firstName: input.firstName,
-        lastName: input.lastName,
-        ...(input.phone ? { phone: input.phone } : {}),
-        ...(input.avatar ? { avatar: input.avatar } : {}),
+        termsAcceptedAt: input.termsAcceptedAt,
+        emailVerifiedAt: input.emailVerifiedAt ?? null,
+        marketingConsentAt: input.marketingConsentAt ?? null,
+        avatar: input.avatar ?? null,
       },
       tx,
     );
 
-    await input.createRoleProfile(tx);
+    await input.onProvisioned?.(tx);
 
     await writeAuditLog(tx, {
       actorId: input.actorId,
@@ -71,9 +75,8 @@ export async function provisionAccount(
       targetType: "User",
       newValues: {
         email: input.email,
+        name: input.name,
         role: input.role,
-        firstName: input.firstName,
-        lastName: input.lastName,
       },
       ipAddress: input.ipAddress,
       userAgent: input.userAgent,
@@ -85,9 +88,8 @@ export async function provisionAccount(
       payload: {
         userId: input.id,
         email: input.email,
-        role: input.role,
-        firstName: input.firstName,
-        lastName: input.lastName,
+        name: input.name,
+        roles: input.role,
         createdAt: new Date().toISOString(),
       },
     });

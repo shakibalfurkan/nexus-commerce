@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { z } from "zod";
 import { AuthValidation } from "../modules/auth/auth.validation.js";
-import { emailField } from "../modules/users/profileFields.js";
+import { emailField, nameField } from "../modules/users/accountFields.js";
 import { UserRoles } from "../generated/prisma/enums.js";
 import { prisma } from "../lib/prisma.js";
 import config from "../config/index.js";
@@ -22,25 +22,17 @@ class SuperAdminConfigError extends Error {
   }
 }
 
-const nameField = (fallback: string) =>
-  z
-    .string()
-    .trim()
-    .optional()
-    .transform((value) => value || fallback);
-
 const envSchema = z.object({
   email: emailField,
   password: AuthValidation.passwordSchema,
-  firstName: nameField("Super"),
-  lastName: nameField("Admin"),
+  name: nameField,
 });
 
 export interface SuperAdminEnv {
   email: string;
   password: string;
-  firstName: string;
-  lastName: string;
+  /** Single display name; env FIRST_NAME + LAST_NAME are combined. */
+  name: string;
 }
 
 /**
@@ -48,11 +40,12 @@ export interface SuperAdminEnv {
  * Throws with the concrete field errors instead of a generic message.
  */
 export function validateSuperAdminEnv(): SuperAdminEnv {
+  const firstName = (config.super_admin_first_name ?? "").trim() || "Super";
+  const lastName = (config.super_admin_last_name ?? "").trim() || "Admin";
   const raw = {
     email: config.super_admin_email,
     password: config.super_admin_password,
-    firstName: config.super_admin_first_name,
-    lastName: config.super_admin_last_name,
+    name: `${firstName} ${lastName}`.trim(),
   };
 
   const parsed = envSchema.safeParse(raw);
@@ -90,7 +83,7 @@ export async function createSuperAdmin(env: SuperAdminEnv): Promise<void> {
   );
 
   if (existing) {
-    if (existing.isDeleted) {
+    if (existing.deletedAt) {
       throw new SuperAdminConfigError(
         "SUPER_ADMIN_EMAIL belongs to a soft-deleted account; restore that account or point SUPER_ADMIN_EMAIL at a different address",
       );
@@ -122,12 +115,12 @@ export async function createSuperAdmin(env: SuperAdminEnv): Promise<void> {
       id,
       email: env.email,
       password: passwordHash,
-      role: UserRoles.SUPER_ADMIN,
+      name: env.name,
+      role: [UserRoles.SUPER_ADMIN],
       actorId: "system",
-      firstName: env.firstName,
-      lastName: env.lastName,
+      termsAcceptedAt: new Date(),
+      emailVerifiedAt: new Date(),
       auditAction: "SUPER_ADMIN_BOOTSTRAPPED",
-      createRoleProfile: async () => undefined,
     });
   } catch (err) {
     // Another instance may have created the same account between our lookup
@@ -138,7 +131,7 @@ export async function createSuperAdmin(env: SuperAdminEnv): Promise<void> {
       );
       if (
         again &&
-        !again.isDeleted &&
+        !again.deletedAt &&
         again.role.includes(UserRoles.SUPER_ADMIN)
       ) {
         return;

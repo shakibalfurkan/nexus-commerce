@@ -1,23 +1,13 @@
+import crypto from "crypto";
 import { prisma } from "../lib/prisma.js";
 import type { PrismaTransaction } from "../types/database.types.js";
 import {
   toUserResponseDTO,
   type CreateUserRecordInput,
   type UserResponseDTO,
-  type UserWithProfiles,
 } from "../modules/users/user.dto.js";
 import { UserRoles } from "../generated/prisma/enums.js";
 import type { User } from "../generated/prisma/client.js";
-
-type UserWithIncludes = User & UserWithProfiles;
-
-const userProfileIncludes = {
-  customerProfile: {
-    include: {
-      shippingAddresses: true,
-    },
-  },
-} as const;
 
 const activeUserFilter = { deletedAt: null };
 
@@ -31,17 +21,17 @@ export async function createUser(
     data: {
       id: data.id,
       email: data.email,
-      passwordHash: data.password as string,
-      role: [data.role],
-      firstName: data.firstName,
-      lastName: data.lastName,
-      phone: data.phone ?? null,
+      passwordHash: data.password,
+      name: data.name,
+      role: data.role,
+      termsAcceptedAt: data.termsAcceptedAt,
+      emailVerifiedAt: data.emailVerifiedAt ?? null,
+      marketingConsentAt: data.marketingConsentAt ?? null,
       avatar: data.avatar ?? null,
     },
-    include: userProfileIncludes,
   });
 
-  return toUserResponseDTO(user as UserWithIncludes);
+  return toUserResponseDTO(user);
 }
 
 export async function addRole(
@@ -60,58 +50,41 @@ export async function addRole(
 export async function findUserByIdIncludingDeleted(
   id: string,
 ): Promise<UserResponseDTO | null> {
-  const user = await prisma.user.findUnique({
-    where: { id },
-    include: userProfileIncludes,
-  });
-  return user ? toUserResponseDTO(user as UserWithIncludes) : null;
+  const user = await prisma.user.findUnique({ where: { id } });
+  return user ? toUserResponseDTO(user) : null;
 }
 
 export async function findUserById(
   id: string,
 ): Promise<UserResponseDTO | null> {
   const user = await prisma.user.findUnique({
-    where: {
-      id,
-      ...activeUserFilter,
-    },
-    include: userProfileIncludes,
+    where: { id, ...activeUserFilter },
   });
 
-  return user ? toUserResponseDTO(user as UserWithIncludes) : null;
+  return user ? toUserResponseDTO(user) : null;
 }
 
 export async function findUserByEmail(
   email: string,
 ): Promise<UserResponseDTO | null> {
   const user = await prisma.user.findUnique({
-    where: {
-      email,
-      ...activeUserFilter,
-    },
-    include: userProfileIncludes,
+    where: { email, ...activeUserFilter },
   });
 
-  return user ? toUserResponseDTO(user as UserWithIncludes) : null;
+  return user ? toUserResponseDTO(user) : null;
 }
 
 export async function findUserByEmailIncludingDeleted(
   email: string,
 ): Promise<UserResponseDTO | null> {
-  const user = await prisma.user.findUnique({
-    where: { email },
-    include: userProfileIncludes,
-  });
-
-  return user ? toUserResponseDTO(user as UserWithIncludes) : null;
+  const user = await prisma.user.findUnique({ where: { email } });
+  return user ? toUserResponseDTO(user) : null;
 }
 
 export async function existsByEmailIncludingDeleted(
   email: string,
 ): Promise<boolean> {
-  const count = await prisma.user.count({
-    where: { email },
-  });
+  const count = await prisma.user.count({ where: { email } });
   return count > 0;
 }
 
@@ -124,61 +97,123 @@ export async function softDeleteUser(
 
   await client.user.update({
     where: { id },
-    data: {
-      deletedAt: new Date(),
-      deletedBy,
-    },
+    data: { deletedAt: new Date(), deletedBy },
   });
 }
 
-export async function hardDeleteUser(
+/**
+ * Permanent removal anonymizes personal data instead of deleting the row.
+ * Audit history and any order references keep the stable user id; the original
+ * email is released only after this explicit, SUPER_ADMIN-only action.
+ */
+export async function anonymizeUser(
   id: string,
   tx?: PrismaTransaction,
 ): Promise<void> {
   const client = tx ?? prisma;
-  await client.user.delete({ where: { id } });
-}
 
-export async function restoreUser(id: string): Promise<UserResponseDTO> {
-  const user = await prisma.user.update({
+  await client.shippingAddress.deleteMany({ where: { userId: id } });
+  await client.user.update({
     where: { id },
     data: {
-      deletedAt: null,
-      deletedBy: null,
+      email: `deleted-${id}@anonymized.invalid`,
+      name: "Deleted user",
+      passwordHash: crypto.randomUUID(),
+      avatar: null,
+      emailVerifiedAt: null,
+      marketingConsentAt: null,
+      suspendedAt: null,
+      suspensionReason: null,
+      lastLoginAt: null,
+      deletedAt: new Date(),
+      deletedBy: "ADMIN",
     },
-    include: userProfileIncludes,
+  });
+}
+
+export async function restoreUser(
+  id: string,
+  tx?: PrismaTransaction,
+): Promise<UserResponseDTO> {
+  const client = tx ?? prisma;
+  const user = await client.user.update({
+    where: { id },
+    data: { deletedAt: null, deletedBy: null },
   });
 
-  return toUserResponseDTO(user as UserWithIncludes);
+  return toUserResponseDTO(user);
 }
 
-export async function createCustomerProfile(
-  userId: string,
-  dateOfBirth?: string | undefined,
-  marketingOptIn?: boolean | undefined,
-  termsAcceptedAt?: Date | undefined,
-  marketingOptInAt?: Date | undefined,
+export async function updateEmailVerifiedAt(
+  id: string,
   tx?: PrismaTransaction,
-) {
+): Promise<UserResponseDTO> {
   const client = tx ?? prisma;
+  const user = await client.user.update({
+    where: { id },
+    data: { emailVerifiedAt: new Date() },
+  });
 
-  const data: {
-    userId: string;
-    dateOfBirth: Date | null;
-    marketingOptIn: boolean;
-    termsAcceptedAt?: Date | null;
-    marketingOptInAt?: Date | null;
-  } = {
-    userId,
-    dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,
-    marketingOptIn: marketingOptIn ?? false,
-  };
-  if (termsAcceptedAt !== undefined) {
-    data.termsAcceptedAt = termsAcceptedAt;
-  }
-  if (marketingOptInAt !== undefined) {
-    data.marketingOptInAt = marketingOptInAt;
-  }
-
-  return client.customerProfile.create({ data });
+  return toUserResponseDTO(user);
 }
+
+export async function updatePasswordAndVerifyEmail(
+  id: string,
+  passwordHash: string,
+  tx?: PrismaTransaction,
+): Promise<void> {
+  const client = tx ?? prisma;
+  const user = await client.user.findUnique({
+    where: { id },
+    select: { emailVerifiedAt: true },
+  });
+
+  await client.user.update({
+    where: { id },
+    data: {
+      passwordHash,
+      emailVerifiedAt: user?.emailVerifiedAt ?? new Date(),
+    },
+  });
+}
+
+export async function suspendUser(
+  id: string,
+  reason: string,
+  tx?: PrismaTransaction,
+  suspendedAt: Date = new Date(),
+): Promise<UserResponseDTO> {
+  const client = tx ?? prisma;
+  const user = await client.user.update({
+    where: { id },
+    data: { suspendedAt, suspensionReason: reason },
+  });
+
+  return toUserResponseDTO(user);
+}
+
+export async function reinstateUser(
+  id: string,
+  tx?: PrismaTransaction,
+): Promise<UserResponseDTO> {
+  const client = tx ?? prisma;
+  const user = await client.user.update({
+    where: { id },
+    data: { suspendedAt: null, suspensionReason: null },
+  });
+
+  return toUserResponseDTO(user);
+}
+
+export async function setLastLogin(
+  id: string,
+  tx?: PrismaTransaction,
+): Promise<void> {
+  const client = tx ?? prisma;
+  await client.user.update({
+    where: { id },
+    data: { lastLoginAt: new Date() },
+  });
+}
+
+export type UserRecord = User;

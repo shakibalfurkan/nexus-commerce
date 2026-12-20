@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { emailField } from "../src/modules/users/profileFields.js";
+import { emailField } from "../src/modules/users/accountFields.js";
 import { AuthValidation } from "../src/modules/auth/auth.validation.js";
 
 describe("email normalization", () => {

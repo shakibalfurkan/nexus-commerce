@@ -40,8 +40,7 @@ import {
 const validEnv = {
   email: "boss@example.com",
   password: "SalFurkan21@#",
-  firstName: "Super",
-  lastName: "Admin",
+  name: "Super Admin",
 };
 
 describe("SUPER_ADMIN env validation", () => {
@@ -56,18 +55,16 @@ describe("SUPER_ADMIN env validation", () => {
     expect(validateSuperAdminEnv()).toEqual({
       email: "boss@example.com",
       password: "SalFurkan21@#",
-      firstName: "Super",
-      lastName: "Admin",
+      name: "Super Admin",
     });
   });
 
-  it("keeps explicitly configured names", () => {
+  it("keeps explicitly configured names as one display name", () => {
     mockConfig.super_admin_first_name = " Shakib ";
     mockConfig.super_admin_last_name = "Al Furkan";
 
     const env = validateSuperAdminEnv();
-    expect(env.firstName).toBe("Shakib");
-    expect(env.lastName).toBe("Al Furkan");
+    expect(env.name).toBe("Shakib Al Furkan");
   });
 
   it("reports the concrete invalid field", () => {
@@ -92,11 +89,18 @@ describe("createSuperAdmin", () => {
       expect.objectContaining({
         email: "boss@example.com",
         password: "hashed-password",
-        role: UserRoles.SUPER_ADMIN,
+        name: "Super Admin",
+        role: [UserRoles.SUPER_ADMIN],
         actorId: "system",
         auditAction: "SUPER_ADMIN_BOOTSTRAPPED",
       }),
     );
+    const provisionInput = provisionAccountMock.mock.calls[0]?.[0] as {
+      termsAcceptedAt?: Date;
+      emailVerifiedAt?: Date;
+    };
+    expect(provisionInput.termsAcceptedAt).toBeInstanceOf(Date);
+    expect(provisionInput.emailVerifiedAt).toBeInstanceOf(Date);
   });
 
   it("is idempotent when the configured email is already SUPER_ADMIN", async () => {
@@ -104,7 +108,7 @@ describe("createSuperAdmin", () => {
       id: "user-1",
       email: "boss@example.com",
       role: [UserRoles.SUPER_ADMIN],
-      isDeleted: false,
+      deletedAt: null,
     });
 
     await createSuperAdmin(validEnv);
@@ -116,7 +120,7 @@ describe("createSuperAdmin", () => {
       id: "user-1",
       email: "boss@example.com",
       role: [UserRoles.CUSTOMER],
-      isDeleted: false,
+      deletedAt: null,
     });
 
     await expect(createSuperAdmin(validEnv)).rejects.toThrow(
@@ -130,7 +134,7 @@ describe("createSuperAdmin", () => {
       id: "user-1",
       email: "boss@example.com",
       role: [UserRoles.SUPER_ADMIN, UserRoles.CUSTOMER],
-      isDeleted: false,
+      deletedAt: null,
     });
 
     await expect(createSuperAdmin(validEnv)).rejects.toThrow(
@@ -143,7 +147,7 @@ describe("createSuperAdmin", () => {
       id: "user-1",
       email: "boss@example.com",
       role: [UserRoles.SUPER_ADMIN],
-      isDeleted: true,
+      deletedAt: new Date(),
     });
 
     await expect(createSuperAdmin(validEnv)).rejects.toThrow(/soft-deleted/);

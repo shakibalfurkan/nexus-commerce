@@ -7,104 +7,101 @@ datasource db {
   provider = "postgresql"
 }
 
+// identity_db keeps durable data only.
+// Refresh tokens, OTPs, rate limits and login lockout counters live in Redis.
+// Shops (and their approval or suspension) live in catalog-service.
+
 // ─── Identity ───
-// Single `users` table owns auth + profile identity state. Deletion state lives
-// ONLY in `deletedAt`/`deletedBy`; everything else is derived.
 
+// One table for every account type. Capabilities come from `role`.
+// Allowed role combinations (enforced in constraints.sql):
+// [CUSTOMER] | [CUSTOMER, SELLER] | [ADMIN] | [SUPER_ADMIN]
 model User {
-  id          String      @id @default(uuid())
-  email       String      @unique
-  passwordHash String // hashed; globally omitted by the Prisma client (see prisma.ts)
+  id           String      @id @default(uuid())
+  email        String      @unique // always trimmed + lowercase
+  passwordHash String
+  name         String
+  avatar       String?
+  role         UserRoles[] @default([CUSTOMER])
 
-  role UserRoles[]
+  emailVerifiedAt DateTime? // null = not verified. Needed for checkout and for creating a shop
 
-  firstName String
-  lastName  String
-  phone     String?
-  avatar    String?
+  // consent
+  termsAcceptedAt    DateTime // customers and sellers at sign-up, admins when they accept their invite
+  marketingConsentAt DateTime? // null = no consent
 
-  // auth-owned security fields
-  lastLogin           DateTime?
-  failedLoginAttempts Int       @default(0)
-  lockedUntil         DateTime?
+  // admin action: blocks login and refresh. Reversible by an admin; history is in AuditLog
+  suspendedAt      DateTime?
+  suspensionReason String?
 
+  lastLoginAt DateTime?
+
+  // removal: self-service delete, or admin delete. Restore goes through its own flow
   deletedAt DateTime?
   deletedBy DeletedBy?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  customerProfile CustomerProfile?
-  adminInvitesInvited AdminInvite[] @relation("InvitedBy")
-  adminInvitesConsumed AdminInvite[] @relation("ConsumedBy")
+  shippingAddresses   ShippingAddress[] // admins simply have none
+  adminInvitesInvited AdminInvite[]     @relation("InvitedBy")
+  adminInviteConsumed AdminInvite?      @relation("ConsumedBy")
 
   @@map("users")
 }
 
-model CustomerProfile {
-  id             String @id @default(uuid())
-  userId         String @unique
-
-  dateOfBirth    DateTime?
-  marketingOptIn Boolean   @default(false)
-  termsAcceptedAt DateTime?
-  marketingOptInAt DateTime?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  shippingAddresses ShippingAddress[]
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("customer_profiles")
-}
-
+// order-service copies the address into the order at checkout
 model ShippingAddress {
-  id String @id @default(uuid())
-
+  id            String  @id @default(uuid())
+  userId        String
+  label         String?
   recipientName String
+  phone         String // courier contact
   street        String
   apartment     String?
   city          String
-  state         String
+  state         String?
   postalCode    String
-  country       String
-
-  isDefault Boolean @default(false)
-  label     String?
-
-  profileId String
-  profile   CustomerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  country       String  @db.Char(2) // ISO 3166-1 alpha-2
+  isDefault     Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([profileId, isDefault])
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
   @@map("shipping_addresses")
 }
+
+// ─── Admin onboarding ───
 
 model AdminInvite {
   id           String            @id @default(uuid())
   email        String
   tokenHash    String            @unique
-  status       AdminInviteStatus @default(PENDING)
-  invitedById  String
-  invitedBy    User            @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+  status       AdminInviteStatus @default(PENDING) // expiry is derived from expiresAt
+  invitedById  String?
   expiresAt    DateTime
   consumedAt   DateTime?
-  consumedById String?
-  consumedBy   User?           @relation("ConsumedBy", fields: [consumedById], references: [id], onDelete: SetNull)
+  consumedById String?           @unique
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  invitedBy  User? @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  consumedBy User? @relation("ConsumedBy", fields: [consumedById], references: [id], onDelete: SetNull)
+
+  @@index([email, status])
   @@map("admin_invites")
 }
 
+// ─── Audit and messaging ───
+
+// Append-only. No foreign keys, so logs outlive the users they mention.
 model AuditLog {
   id         String  @id @default(uuid())
-  actorId    String
+  actorId    String? // null = system action
   action     String
   targetId   String
   targetType String
@@ -119,6 +116,7 @@ model AuditLog {
 
   @@index([actorId])
   @@index([targetId, targetType])
+  @@index([createdAt])
   @@map("audit_logs")
 }
 
@@ -143,7 +141,7 @@ model OutboxEvent {
 }
 
 model DeadLetterEvent {
-  id            String  @id @default(uuid())
+  id            String   @id @default(uuid())
   sourceService String
   eventId       String
   eventType     String?
@@ -174,14 +172,15 @@ enum DeletedBy {
   ADMIN
 }
 
+enum AdminInviteStatus {
+  PENDING
+  CONSUMED
+  REVOKED
+}
+
 enum OutboxStatus {
   PENDING
   PROCESSING
   COMPLETED
   DEAD
-}
-
-enum AdminInviteStatus {
-  PENDING
-  CONSUMED
 }

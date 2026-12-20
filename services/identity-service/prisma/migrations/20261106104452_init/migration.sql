@@ -5,24 +5,25 @@ CREATE TYPE "UserRoles" AS ENUM ('SUPER_ADMIN', 'ADMIN', 'SELLER', 'CUSTOMER');
 CREATE TYPE "DeletedBy" AS ENUM ('SELF', 'ADMIN');
 
 -- CreateEnum
-CREATE TYPE "OutboxStatus" AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'DEAD');
+CREATE TYPE "AdminInviteStatus" AS ENUM ('PENDING', 'CONSUMED', 'REVOKED');
 
 -- CreateEnum
-CREATE TYPE "AdminInviteStatus" AS ENUM ('PENDING', 'CONSUMED');
+CREATE TYPE "OutboxStatus" AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'DEAD');
 
 -- CreateTable
 CREATE TABLE "users" (
     "id" TEXT NOT NULL,
     "email" TEXT NOT NULL,
     "passwordHash" TEXT NOT NULL,
-    "role" "UserRoles"[],
-    "firstName" TEXT NOT NULL,
-    "lastName" TEXT NOT NULL,
-    "phone" TEXT,
+    "name" TEXT NOT NULL,
     "avatar" TEXT,
-    "lastLogin" TIMESTAMP(3),
-    "failedLoginAttempts" INTEGER NOT NULL DEFAULT 0,
-    "lockedUntil" TIMESTAMP(3),
+    "role" "UserRoles"[] DEFAULT ARRAY['CUSTOMER']::"UserRoles"[],
+    "emailVerifiedAt" TIMESTAMP(3),
+    "termsAcceptedAt" TIMESTAMP(3) NOT NULL,
+    "marketingConsentAt" TIMESTAMP(3),
+    "suspendedAt" TIMESTAMP(3),
+    "suspensionReason" TEXT,
+    "lastLoginAt" TIMESTAMP(3),
     "deletedAt" TIMESTAMP(3),
     "deletedBy" "DeletedBy",
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -32,32 +33,19 @@ CREATE TABLE "users" (
 );
 
 -- CreateTable
-CREATE TABLE "customer_profiles" (
-    "id" TEXT NOT NULL,
-    "userId" TEXT NOT NULL,
-    "dateOfBirth" TIMESTAMP(3),
-    "marketingOptIn" BOOLEAN NOT NULL DEFAULT false,
-    "termsAcceptedAt" TIMESTAMP(3),
-    "marketingOptInAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "customer_profiles_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
 CREATE TABLE "shipping_addresses" (
     "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "label" TEXT,
     "recipientName" TEXT NOT NULL,
+    "phone" TEXT NOT NULL,
     "street" TEXT NOT NULL,
     "apartment" TEXT,
     "city" TEXT NOT NULL,
-    "state" TEXT NOT NULL,
+    "state" TEXT,
     "postalCode" TEXT NOT NULL,
-    "country" TEXT NOT NULL,
+    "country" CHAR(2) NOT NULL,
     "isDefault" BOOLEAN NOT NULL DEFAULT false,
-    "label" TEXT,
-    "profileId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -70,7 +58,7 @@ CREATE TABLE "admin_invites" (
     "email" TEXT NOT NULL,
     "tokenHash" TEXT NOT NULL,
     "status" "AdminInviteStatus" NOT NULL DEFAULT 'PENDING',
-    "invitedById" TEXT NOT NULL,
+    "invitedById" TEXT,
     "expiresAt" TIMESTAMP(3) NOT NULL,
     "consumedAt" TIMESTAMP(3),
     "consumedById" TEXT,
@@ -83,7 +71,7 @@ CREATE TABLE "admin_invites" (
 -- CreateTable
 CREATE TABLE "audit_logs" (
     "id" TEXT NOT NULL,
-    "actorId" TEXT NOT NULL,
+    "actorId" TEXT,
     "action" TEXT NOT NULL,
     "targetId" TEXT NOT NULL,
     "targetType" TEXT NOT NULL,
@@ -137,19 +125,17 @@ CREATE TABLE "dead_letter_events" (
 -- CreateIndex
 CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
 
--- Enforce lowercase email at the database layer. Every write path
--- normalizes (trim + lowercase) at the Zod/service boundary, so this
--- constraint is a backstop, not the normalization point.
-ALTER TABLE "users" ADD CONSTRAINT "users_email_lowercase_check" CHECK (email = lower(email));
-
 -- CreateIndex
-CREATE UNIQUE INDEX "customer_profiles_userId_key" ON "customer_profiles"("userId");
-
--- CreateIndex
-CREATE INDEX "shipping_addresses_profileId_isDefault_idx" ON "shipping_addresses"("profileId", "isDefault");
+CREATE INDEX "shipping_addresses_userId_idx" ON "shipping_addresses"("userId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "admin_invites_tokenHash_key" ON "admin_invites"("tokenHash");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "admin_invites_consumedById_key" ON "admin_invites"("consumedById");
+
+-- CreateIndex
+CREATE INDEX "admin_invites_email_status_idx" ON "admin_invites"("email", "status");
 
 -- CreateIndex
 CREATE INDEX "audit_logs_actorId_idx" ON "audit_logs"("actorId");
@@ -158,7 +144,13 @@ CREATE INDEX "audit_logs_actorId_idx" ON "audit_logs"("actorId");
 CREATE INDEX "audit_logs_targetId_targetType_idx" ON "audit_logs"("targetId", "targetType");
 
 -- CreateIndex
+CREATE INDEX "audit_logs_createdAt_idx" ON "audit_logs"("createdAt");
+
+-- CreateIndex
 CREATE INDEX "idx_outbox_polling" ON "outbox_events"("status", "lockedAt", "createdAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "dead_letter_events_sourceService_eventId_key" ON "dead_letter_events"("sourceService", "eventId");
 
 -- CreateIndex
 CREATE INDEX "dead_letter_events_sourceService_createdAt_idx" ON "dead_letter_events"("sourceService", "createdAt");
@@ -166,17 +158,11 @@ CREATE INDEX "dead_letter_events_sourceService_createdAt_idx" ON "dead_letter_ev
 -- CreateIndex
 CREATE INDEX "dead_letter_events_eventType_idx" ON "dead_letter_events"("eventType");
 
--- CreateIndex
-CREATE UNIQUE INDEX "dead_letter_events_sourceService_eventId_key" ON "dead_letter_events"("sourceService", "eventId");
+-- AddForeignKey
+ALTER TABLE "shipping_addresses" ADD CONSTRAINT "shipping_addresses_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "customer_profiles" ADD CONSTRAINT "customer_profiles_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "shipping_addresses" ADD CONSTRAINT "shipping_addresses_profileId_fkey" FOREIGN KEY ("profileId") REFERENCES "customer_profiles"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "admin_invites" ADD CONSTRAINT "admin_invites_invitedById_fkey" FOREIGN KEY ("invitedById") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "admin_invites" ADD CONSTRAINT "admin_invites_invitedById_fkey" FOREIGN KEY ("invitedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "admin_invites" ADD CONSTRAINT "admin_invites_consumedById_fkey" FOREIGN KEY ("consumedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
