@@ -61,6 +61,23 @@ describe("password reset", () => {
     vi.clearAllMocks();
   });
 
+  it("rejects a missing or unrecognized X-Client-Type before account lookup", async () => {
+    const { AuthService } = await import("../src/modules/auth/auth.service.js");
+    const userRepo = (await import("../src/repositories/user.js")).findUserByEmail as (
+      email: string,
+    ) => Promise<unknown>;
+
+    for (const clientType of [undefined, "bogus-web"]) {
+      await expect(
+        AuthService.requestPasswordReset("u@example.com", clientType),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        field: "CLIENT_TYPE_MISMATCH",
+      });
+    }
+    expect(userRepo).not.toHaveBeenCalled();
+  });
+
   it("rejects a missing/expired token", async () => {
     const { AuthService } = await import("../src/modules/auth/auth.service.js");
     const redis = (await import("../src/lib/redis.js")).redis as {

@@ -1,12 +1,5 @@
 import type { UserRoles } from "../../generated/prisma/enums.js";
 
-/**
- * One per frontend app — the `X-Client-Type` header value. Every register/login
- * route declares the surface it serves so a token minted for one app cannot be
- * produced by another app's endpoint.
- */
-export type TClientSurface = "customer-web" | "seller-web" | "admin-web";
-
 export interface IAuthResult {
   id: string;
   email: string;
@@ -25,6 +18,16 @@ export interface ITokenRefreshResult {
 export interface ICredentialLoginInput {
   email: string;
   password: string;
+}
+
+/** Validated body shared by customer and seller registration forms. */
+export interface IRegisterSelfServiceRequestDTO {
+  name: string;
+  email: string;
+  password: string;
+  confirmPassword: string;
+  acceptTerms: boolean;
+  marketingOptIn: boolean;
 }
 
 export interface IRegisterSelfServiceInput {

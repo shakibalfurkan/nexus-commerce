@@ -1,10 +1,11 @@
 import type { Request, Response } from "express";
-import catchAsync from "../../utils/catchAsync.js";
-import sendResponse from "../../utils/sendResponse.js";
+import { catchAsync } from "@nexus/service-kit";
+import { sendResponse } from "@nexus/service-kit";
 import { clearCookie } from "../../utils/cookieHandler.js";
 import { deliverSessionTokens } from "../../utils/sendSessionResponse.js";
 import { AuthService } from "./auth.service.js";
 import { readRequestContext } from "../../utils/requestContext.js";
+import { requireClientSurface } from "../../utils/clientSurface.js";
 
 /**
  * Session-level auth routes — surface-agnostic by design (a refresh token
@@ -14,6 +15,10 @@ import { readRequestContext } from "../../utils/requestContext.js";
 const refreshToken = catchAsync(async (req: Request, res: Response) => {
   const token = req.cookies?.refreshToken || req.body.refreshToken;
   const { clientType } = readRequestContext(req);
+
+  // Validate the surface before rotating: a bad header must not spend a
+  // single-use refresh token and then fail while delivering its replacement.
+  requireClientSurface(clientType);
 
   const result = await AuthService.refreshToken(token);
   const delivered = deliverSessionTokens(
