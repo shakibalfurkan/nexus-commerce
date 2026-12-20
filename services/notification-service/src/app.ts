@@ -6,10 +6,10 @@ import express, {
 
 import config from "./config/index.js";
 import globalErrorHandler from "./middlewares/globalErrorHandler.js";
-import notFoundHandler from "./middlewares/notFound.js";
 import helmet from "helmet";
 
 import { formatUptime } from "@nexus/shared-utils";
+import { notFoundHandler } from "@nexus/service-kit";
 
 function createApp(): Application {
   const app: Application = express();
