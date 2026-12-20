@@ -10,14 +10,14 @@ import { EmailLayout, emailStyles } from "./emailLayout.js";
  */
 
 export interface WelcomeEmailProps {
-  /** Recipient's first name. */
-  firstName: string;
+  /** Recipient's account name. */
+  name: string;
 }
 
-export function WelcomeEmail({ firstName }: WelcomeEmailProps) {
+export function WelcomeEmail({ name }: WelcomeEmailProps) {
   return (
-    <EmailLayout previewText={`Welcome to Nexus, ${firstName}!`}>
-      <Text style={emailStyles.heading}>Welcome to Nexus, {firstName}!</Text>
+    <EmailLayout previewText={`Welcome to Nexus, ${name}!`}>
+      <Text style={emailStyles.heading}>Welcome to Nexus, {name}!</Text>
 
       <Text style={emailStyles.paragraph}>
         Your account is ready. Browse curated products from independent sellers,

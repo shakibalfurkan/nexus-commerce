@@ -87,7 +87,7 @@ export const domainEventRegistry = {
     templateKey: "welcome",
     extractRecipient: (event: UserRegisteredEvent) => event.payload.email,
     getSubject: (event: UserRegisteredEvent) =>
-      `Welcome to Nexus, ${event.payload.firstName}!`,
+      `Welcome to Nexus, ${event.payload.name}!`,
   },
 } as const satisfies TDomainEventRegistry;
 
