@@ -15,14 +15,14 @@
     "@nexus/event-contracts": "workspace:*",
     "@nexus/logger": "workspace:*",
     "kafkajs": "^2.2.4",
-    "uuid": "^14.0.1"
+    "uuid": "^14.0.3"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
-    "@types/node": "^26.1.2",
-    "@vitest/coverage-v8": "^4.1.10",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.10"
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
   },
   "keywords": [],
   "author": "",

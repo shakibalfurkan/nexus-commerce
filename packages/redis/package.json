@@ -11,13 +11,13 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "ioredis": "^5.11.1",
-    "@nexus/logger": "workspace:*"
+    "@nexus/logger": "workspace:*",
+    "ioredis": "^6.2.0"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
-    "@types/node": "^26.1.2",
-    "typescript": "^5.9.3"
+    "@types/node": "^26.6.12",
+    "typescript": "^6.0.3"
   },
   "keywords": [],
   "author": "",

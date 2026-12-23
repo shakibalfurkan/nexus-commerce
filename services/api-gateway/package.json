@@ -16,31 +16,31 @@
   "license": "ISC",
   "packageManager": "pnpm@10.25.0",
   "dependencies": {
+    "@nexus/config": "workspace:*",
+    "@nexus/errors": "workspace:*",
+    "@nexus/logger": "workspace:*",
+    "@nexus/redis": "workspace:*",
+    "@nexus/service-kit": "workspace:*",
+    "@nexus/shared-types": "workspace:*",
+    "@nexus/shared-utils": "workspace:*",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/morgan": "^1.9.10",
-    "compression": "^1.8.1",
+    "compression": "^1.8.2",
     "cors": "^2.8.6",
-    "express": "^5.2.1",
-    "express-rate-limit": "^8.2.1",
-    "helmet": "^8.1.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
     "hpp": "^0.2.3",
-    "http-proxy-middleware": "^4.1.1",
-    "morgan": "^1.10.1",
-    "rate-limit-redis": "^5.0.0",
-    "tsx": "^4.21.0",
-    "@nexus/shared-utils": "workspace:*",
-    "@nexus/errors": "workspace:*",
-    "@nexus/logger": "workspace:*",
-    "@nexus/config": "workspace:*",
-    "@nexus/redis": "workspace:*",
-    "@nexus/shared-types": "workspace:*",
-    "@nexus/service-kit": "workspace:*"
+    "http-proxy-middleware": "^4.2.2",
+    "morgan": "^1.12.1",
+    "rate-limit-redis": "^6.0.2",
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",
     "@types/hpp": "^0.2.7",
-    "@types/node": "^26.1.2",
-    "typescript": "^5.9.3"
+    "@types/node": "^26.6.12",
+    "typescript": "^6.0.3"
   }
 }
