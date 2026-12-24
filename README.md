@@ -165,13 +165,13 @@ pnpm --filter=order-service run db:constraints   # CHECK constraints + append-on
 pnpm dev
 ```
 
-`pnpm dev` starts the three frontends (`apps/web` on `http://localhost:3000`,
-`apps/seller` on `http://seller.localhost:5173`, `apps/admin` on
-`http://admin.localhost:5174`). The dashboards use distinct dev hostnames so
-their `accessToken`/`refreshToken` cookies don't collide on `localhost`. Start
-services individually with `pnpm --filter=<service> dev` (e.g.
-`pnpm --filter=api-gateway dev`) and keep `ALLOWED_ORIGINS` / `*_CLIENT_URL` in
-sync with those three origins.
+The three frontends are `apps/customer-web` (`http://localhost:3000`),
+`apps/seller-web` (`http://seller.localhost:5173`), and `apps/admin-web`
+(`http://admin.localhost:5174`). Run just those with
+`pnpm dev --filter=customer-web --filter=seller-web --filter=admin-web` (plain
+`pnpm dev` also starts services). The dashboards use distinct dev hostnames so
+their `accessToken`/`refreshToken` cookies don't collide on `localhost`. Keep
+`ALLOWED_ORIGINS` / `*_CLIENT_URL` in sync with those three origins.
 
 ### Stripe test mode
 

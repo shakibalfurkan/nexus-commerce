@@ -33,11 +33,11 @@ Two additional constraints matter:
 
 ### 1. Three apps and three surfaces
 
-| App            | Surface        | Purpose                                              |
-| -------------- | -------------- | ---------------------------------------------------- |
-| `apps/web`     | `customer-web` | Storefront (Next.js, SSR-first); customers and sellers shopping |
-| `apps/seller`  | `seller-web`   | Client-heavy seller dashboard                        |
-| `apps/admin`   | `admin-web`    | Minimal admin dashboard; never shares an origin with seller |
+| App                | Surface        | Purpose                                                          |
+| ------------------ | -------------- | ---------------------------------------------------------------- |
+| `apps/customer-web` | `customer-web` | Storefront (Next.js, SSR-first); customers and sellers shopping   |
+| `apps/seller-web`  | `seller-web`   | Client-heavy seller dashboard                                     |
+| `apps/admin-web`   | `admin-web`    | Minimal admin dashboard; never shares an origin with seller       |
 
 Admin is a separate deployment and origin. Admin routes and admin-only code
 never ship in the seller bundle. This is defense-in-depth on top of the real

@@ -24,9 +24,9 @@ Replaces the earlier Better Auth rules. Use with `schema.prisma` and `constraint
   (action `user.became_seller`, with the terms flag in `metadata`), in one transaction.
 - Admins are created by invite or bootstrap. `termsAcceptedAt` is set at that moment.
 - Three frontends / surfaces (ADR 0012):
-  - `customer-web` — the storefront. Customers use it; sellers can use it too, as customers.
-  - `seller-web` — the seller dashboard (separate app and origin).
-  - `admin-web` — the admin dashboard (separate app and origin; never shares an app or bundle with seller).
+  - `customer-web` (`apps/customer-web`) — the storefront. Customers use it; sellers can use it too, as customers.
+  - `seller-web` (`apps/seller-web`) — the seller dashboard (separate app and origin).
+  - `admin-web` (`apps/admin-web`) — the admin dashboard (separate app and origin; never shares an app or bundle with seller).
   Each app proxies `/api/*` from its own origin to the gateway, so cookies are set on that app's origin and each app has its own cookie jar. Auth routes stay split per surface — no customer/seller login merge. `X-Client-Type` is a surface consistency check, never an authorization source. Admins can't sign in on `customer-web` or `seller-web`.
 - Shipping addresses belong to a user (`userId`, real foreign key). Admins have none. Limit of 10 per user in the service.
 

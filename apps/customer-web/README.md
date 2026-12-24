@@ -1,4 +1,4 @@
-# apps/web — Customer storefront (`customer-web`)
+# apps/customer-web — Customer storefront (`customer-web`)
 
 Next.js App Router, SSR-first. Dev port `3000` (`http://localhost:3000`).
 

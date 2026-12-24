@@ -123,8 +123,8 @@ duplicated per-service. See ADR 0009.
 ## Frontend
 
 Skeleton loading matching real content shape — never a generic spinner (spinners
-only for button-submit states). Three apps: storefront (`apps/web`), seller
-dashboard (`apps/seller`), admin dashboard (`apps/admin`) — admin never shares
+only for button-submit states). Three apps: storefront (`apps/customer-web`), seller
+dashboard (`apps/seller-web`), admin dashboard (`apps/admin-web`) — admin never shares
 an origin or bundle with seller. Storefront: SSR/server components by default,
 strong CWV, WCAG 2.2 AA. Dashboards: typed API client + React Query (no fetch in
 JSX); seller/admin isolation enforced server-side, never only in the UI.

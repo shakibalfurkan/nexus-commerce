@@ -1,6 +1,6 @@
-# apps/admin — admin-web
+# apps/seller-web — seller-web
 
-Vite + React + React Router SPA. Dev port `5174`, origin `http://admin.localhost:5174`.
+Vite + React + React Router SPA. Dev port `5173`, origin `http://seller.localhost:5173`.
 
 - Uses a distinct dev hostname so `accessToken`/`refreshToken` cookies set by
   identity-service do not collide with the other dashboard on `localhost`
