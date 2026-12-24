@@ -175,3 +175,5 @@ adapter`). ADR in `docs/adr/` for boundary, data-ownership, or vendor
 decisions. Never add "Co-Authored-By: Claude" or any AI-attribution trailer to
 commit messages — this repo is a job-search portfolio; commit authorship must
 reflect the human author only.
+
+Ask me before upgrading any dependency, including Next.js upgrade reminders.
