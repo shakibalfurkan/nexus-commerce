@@ -17,7 +17,12 @@ export class AppError extends Error {
     this.field = field;
     this.timestamp = new Date().toISOString();
 
-    Error.captureStackTrace(this, this.constructor);
+    const captureStackTrace = (
+      Error as typeof Error & {
+        captureStackTrace?: (target: object, constructorOpt?: Function) => void;
+      }
+    ).captureStackTrace;
+    captureStackTrace?.(this, this.constructor);
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }

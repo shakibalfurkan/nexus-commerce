@@ -4,6 +4,7 @@ import type {
   ProductAttribute,
   ProductImageRef,
   ProductSort,
+  ProductStatus,
   ShopSummaryDTO,
 } from "../modules/product/product.types.js";
 import type { CursorPaginationResult } from "../types/database.types.js";
@@ -22,7 +23,7 @@ export interface CreateProductRecord {
   priceCurrency: string;
   images: ProductImageRef[];
   attributes: ProductAttribute[];
-  status: string;
+  status: ProductStatus;
 }
 
 export async function createProduct(
