@@ -80,8 +80,12 @@ psql "$DIRECT_DATABASE_URL" -f prisma/constraints.sql
 
 | Method | Path | Description |
 | ------ | ---- | ----------- |
-| POST | `/auth/refresh-token` | Rotate refresh token and issue a new session |
-| POST | `/auth/logout` | Revoke the refresh token family |
+| POST | `/customers/refresh-token` | Rotate a customer-web refresh token (returns tokens in JSON body) |
+| POST | `/customers/logout` | Revoke a customer-web refresh family |
+| POST | `/sellers/refresh-token` | Rotate a seller refresh cookie |
+| POST | `/sellers/logout` | Revoke a seller refresh family and clear seller cookies |
+| POST | `/admins/refresh-token` | Rotate an admin refresh cookie |
+| POST | `/admins/logout` | Revoke an admin refresh family and clear admin cookies |
 | POST | `/auth/forgot-password` | Request a password reset token |
 | POST | `/auth/reset-password` | Reset password with token (also verifies email, revokes sessions) |
 | POST | `/auth/restore/request` | Request a restore OTP for a self-deleted account |
@@ -114,3 +118,20 @@ psql "$DIRECT_DATABASE_URL" -f prisma/constraints.sql
 Internal calls require `x-internal-signature` / `x-internal-timestamp` headers:
 `HMAC-SHA256(INTERNAL_SERVICE_SECRET, "<METHOD>:<path>:<unix-ms>:<JSON body>")`
 with a 5-minute absolute timestamp window.
+
+## Public reachability and client IP
+
+Identity-service must never be publicly reachable. It trusts the gateway's
+canonical `X-Forwarded-For` for rate limiting and the presence of its cookies
+for Origin checks. Run production traffic only through `api-gateway`; keep the
+service on a private network or restrict reachability to the gateway.
+
+Browser cookies are `httpOnly`, `secure` in production, `path=/`, host-only
+(no `Domain`), and `SameSite=Lax` (all browser traffic uses same-origin
+`/api/*` rewrites). Cookie names are derived from the matched route/surface:
+`customer_access`/`customer_refresh` (set by the Next.js server, not by
+identity-service), `seller_access`/`seller_refresh`, and
+`admin_access`/`admin_refresh`. Refresh tokens carry `aud` and `surface` for
+their surface and store the same field in the Redis refresh-family record; a
+token for one surface is rejected on another surface's refresh/logout route.
+Client `X-Client-Type` headers never choose cookie names or token delivery.
