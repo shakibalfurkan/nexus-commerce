@@ -19,6 +19,7 @@ import { identityKeys } from "../utils/identityKeys.js";
  * Value:      JSON {
  *               tokenHash:        sha256(currentToken),
  *               familyCreatedAt:  epoch ms of the first token in the family,
+ *               surface:          frontend surface this session belongs to,
  *               previousTokenHash / previousRotatedAt: the immediately
  *                                 rotated token, kept for the grace window
  *             }
@@ -34,6 +35,7 @@ import { identityKeys } from "../utils/identityKeys.js";
 export interface RefreshTokenState {
   tokenHash: string;
   familyCreatedAt: number;
+  surface?: string;
   previousTokenHash?: string;
   previousRotatedAt?: number;
 }
@@ -50,16 +52,19 @@ const signRefreshToken = (
     { ...payload, tokenType: "refresh", familyId },
     config.jwt.refresh_token_secret,
     config.jwt.refresh_token_expires_in,
+    payload.surface,
   );
 
 const buildStoredValue = (
   token: string,
   familyCreatedAt: number,
+  surface: string,
   previous?: { tokenHash: string; rotatedAt: number },
 ): string =>
   JSON.stringify({
     tokenHash: hashRefreshToken(token),
     familyCreatedAt,
+    surface,
     ...(previous
       ? {
           previousTokenHash: previous.tokenHash,
@@ -94,7 +99,7 @@ export async function issueRefreshToken(
 
   await redis.set(
     identityKeys.refreshToken(credentialId, family),
-    buildStoredValue(token, familyCreatedAt),
+    buildStoredValue(token, familyCreatedAt, payload.surface),
     "EX",
     ttl,
   );
@@ -116,6 +121,7 @@ export async function findRefreshTokenState(
       tokenHash?: string;
       familyCreatedAt?: number;
       createdAt?: string;
+      surface?: string;
       previousTokenHash?: string;
       previousRotatedAt?: number;
     };
@@ -133,6 +139,9 @@ export async function findRefreshTokenState(
     return {
       tokenHash: parsed.tokenHash,
       familyCreatedAt,
+      ...(typeof parsed.surface === "string"
+        ? { surface: parsed.surface }
+        : {}),
       ...(parsed.previousTokenHash
         ? { previousTokenHash: parsed.previousTokenHash }
         : {}),
@@ -172,7 +181,7 @@ export async function rotateRefreshToken(
     1,
     identityKeys.refreshToken(credentialId, familyId),
     expectedTokenHash,
-    buildStoredValue(token, familyCreatedAt, {
+    buildStoredValue(token, familyCreatedAt, payload.surface, {
       tokenHash: expectedTokenHash,
       rotatedAt,
     }),
@@ -211,14 +220,23 @@ export async function revokeAllRefreshTokens(credentialId: string): Promise<void
   } while (cursor !== "0");
 }
 
-export async function revokeRefreshToken(token: string): Promise<void> {
+export async function revokeRefreshToken(
+  token: string | undefined,
+  expectedSurface?: string,
+): Promise<void> {
   try {
-    const decoded = jwt.decode(token) as
-      | { id?: string; familyId?: string }
+    const decoded = jwt.decode(token ?? "") as
+      | { id?: string; familyId?: string; surface?: string }
       | null;
 
     if (!decoded?.id || !decoded.familyId) {
       return; // undecodable token — nothing stored under a reconstructable key
+    }
+
+    // Logout only revokes a token minted for this surface; another dashboard's
+    // session must survive even if its token is presented to the wrong route.
+    if (expectedSurface && decoded.surface !== expectedSurface) {
+      return;
     }
 
     await redis.del(identityKeys.refreshToken(decoded.id, decoded.familyId));

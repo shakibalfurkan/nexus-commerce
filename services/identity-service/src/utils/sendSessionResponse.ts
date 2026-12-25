@@ -18,8 +18,8 @@ export interface SessionTokens {
  *
  *  - the customer storefront is server-rendered and keeps tokens in its own
  *    origin, so it receives them in the body;
- *  - the seller/admin dashboards are SPAs and receive httpOnly cookies
- *    (tokens never touch JS).
+ *  - the seller/admin dashboards are SPAs and receive surface-scoped httpOnly
+ *    cookies (tokens never touch JS).
  *
  * Returns the tokens that should be placed in the response body (empty for
  * cookie-based surfaces).
@@ -40,12 +40,17 @@ export function deliverSessionTokens(
   }
 
   if (tokens.accessToken) {
-    setCookie(res, "accessToken", tokens.accessToken, ACCESS_TOKEN_MAX_AGE_MS);
+    setCookie(
+      res,
+      surface.cookies.access,
+      tokens.accessToken,
+      ACCESS_TOKEN_MAX_AGE_MS,
+    );
   }
   if (tokens.refreshToken) {
     setCookie(
       res,
-      "refreshToken",
+      surface.cookies.refresh,
       tokens.refreshToken,
       REFRESH_TOKEN_MAX_AGE_MS,
     );

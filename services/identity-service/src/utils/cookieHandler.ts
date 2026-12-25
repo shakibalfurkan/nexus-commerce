@@ -11,7 +11,9 @@ const cookieAttributes = () => {
   return {
     httpOnly: true,
     secure: isProd,
-    sameSite: isProd ? ("none" as const) : ("lax" as const),
+    // Every browser flow reaches identity through a same-origin app rewrite,
+    // so Lax is sufficient in production and avoids third-party cookie / None.
+    sameSite: "lax" as const,
     path: "/",
     priority: "high" as const,
   };

@@ -6,6 +6,9 @@ import { validateRequest } from "@nexus/service-kit";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
 import { authenticate, requireRole } from "../../middlewares/auth.js";
 import { UserRoles } from "../../generated/prisma/enums.js";
+import { CLIENT_SURFACE } from "../../config/clientSurfaces.js";
+import { attachClientSurface } from "../../utils/clientSurface.js";
+import { registerSurfaceSessionRoutes } from "../auth/session.route.js";
 
 /**
  * Customer-app surface — mounted at `/customers`.
@@ -15,6 +18,9 @@ import { UserRoles } from "../../generated/prisma/enums.js";
  * service).
  */
 const router: Router = Router();
+
+router.use(attachClientSurface(CLIENT_SURFACE.CUSTOMER));
+registerSurfaceSessionRoutes(router);
 
 router.post(
   "/register",

@@ -107,6 +107,24 @@ const verifyEmailSchema = z.object({
   body: z.object({ otp: otpSchema }).strict(),
 });
 
+/**
+ * Session routes can authenticate from an httpOnly cookie (no body fields) or
+ * from a body token (SSR BFF). Anything else in the body is rejected.
+ */
+const refreshTokenBodySchema = z
+  .object({
+    refreshToken: z.string().min(1, "Refresh token must not be empty").optional(),
+  })
+  .strict();
+
+const refreshTokenValidationSchema = z.object({
+  body: refreshTokenBodySchema.optional().default({}),
+});
+
+const logoutValidationSchema = z.object({
+  body: refreshTokenBodySchema.optional().default({}),
+});
+
 const requestPasswordResetValidationSchema = emailBodySchema;
 
 const verifyPasswordResetValidationSchema = z.object({
@@ -123,6 +141,8 @@ const verifyAccountRestoreValidationSchema = emailOtpBodySchema;
 export const AuthValidation = {
   requestAccountRestoreValidationSchema,
   verifyAccountRestoreValidationSchema,
+  refreshTokenValidationSchema,
+  logoutValidationSchema,
   passwordSchema,
   otpSchema,
   confirmPasswordField,

@@ -4,6 +4,9 @@ import { AdminInviteRoutes } from "../adminInvite/adminInvite.route.js";
 import { AuthValidation } from "../auth/auth.validation.js";
 import { validateRequest } from "@nexus/service-kit";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
+import { CLIENT_SURFACE } from "../../config/clientSurfaces.js";
+import { attachClientSurface } from "../../utils/clientSurface.js";
+import { registerSurfaceSessionRoutes } from "../auth/session.route.js";
 
 /**
  * Admin surface — mounted at `/admins`.
@@ -14,6 +17,9 @@ import { rateLimiter } from "../../middlewares/rateLimiter.js";
  * session is rejected by `requireRole`.
  */
 const router: Router = Router();
+
+router.use(attachClientSurface(CLIENT_SURFACE.ADMIN));
+registerSurfaceSessionRoutes(router);
 
 router.use("/invites", AdminInviteRoutes);
 

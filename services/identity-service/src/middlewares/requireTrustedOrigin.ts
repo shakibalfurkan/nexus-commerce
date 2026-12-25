@@ -9,11 +9,12 @@ import {
 /**
  * CSRF guard for cookie-authenticated, state-changing requests.
  *
- * SameSite is `none` in production because the dashboards call the gateway
- * cross-site, so the cookie alone cannot prove a request came from our UI.
- * Every unsafe method that carries an auth cookie must therefore present an
- * `Origin` that belongs to a known frontend. Requests authenticated with a body
- * token (the SSR storefront) never send auth cookies and are unaffected.
+ * Every browser flow reaches identity through a same-origin app rewrite, so
+ * cookie credentials stay first-party; the cookie alone cannot prove a request
+ * came from our UI, so every unsafe method that carries an auth cookie must
+ * still present an `Origin` that belongs to a known frontend. Requests
+ * authenticated with a body token (the SSR storefront) never send auth cookies
+ * and are unaffected.
  */
 export const requireTrustedOrigin: RequestHandler = createRequireTrustedOrigin({
   trustedOrigins: [

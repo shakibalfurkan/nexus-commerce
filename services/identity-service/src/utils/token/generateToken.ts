@@ -6,11 +6,13 @@ export const generateToken = (
   jwtPayload: ITokenPayload,
   secret: string,
   expiresIn: string,
+  audience?: string,
 ): string => {
+  const effectiveAudience = audience ?? config.jwt.audience;
   const options = {
     expiresIn,
     ...(config.jwt.issuer ? { issuer: config.jwt.issuer } : {}),
-    ...(config.jwt.audience ? { audience: config.jwt.audience } : {}),
+    ...(effectiveAudience ? { audience: effectiveAudience } : {}),
   } as jwt.SignOptions;
 
   const token = jwt.sign(jwtPayload, secret, options);

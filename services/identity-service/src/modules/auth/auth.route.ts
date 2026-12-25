@@ -5,19 +5,11 @@ import { validateRequest } from "@nexus/service-kit";
 import { rateLimiter } from "../../middlewares/rateLimiter.js";
 
 /**
- * Session-level routes shared by every surface — mounted at `/auth`.
- * Registration and login live with their role modules (`customer/`, `seller/`,
- * `admin/`) because they differ by client surface.
+ * Shared non-session auth routes — mounted at `/auth`. Session refresh and
+ * logout live under each surface prefix (`/customers`, `/sellers`, `/admins`)
+ * so the server derives the surface from the route, not a client header.
  */
 const router: Router = Router();
-
-router.post(
-  "/refresh-token",
-  rateLimiter({ maxRequests: 20, windowSeconds: 60, route: "refresh-token" }),
-  AuthController.refreshToken,
-);
-
-router.post("/logout", AuthController.logout);
 
 router.post(
   "/forgot-password",

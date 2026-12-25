@@ -30,6 +30,7 @@ import type {
   IAuthResult,
   ITokenRefreshResult,
 } from "./auth.interface.js";
+import type { TClientSurface } from "../../config/clientSurfaces.js";
 
 /**
  * Credential verification and session lifecycle: login completion, token
@@ -74,12 +75,14 @@ export async function verifyCredentials(
 export async function issueSession(
   identity: SessionIdentity,
   activeRole: UserRoles,
+  surface: TClientSurface,
 ): Promise<IAuthResult> {
   const jwtPayload = buildJwtPayload({
     id: identity.id,
     email: identity.email,
     role: identity.role,
     activeRole,
+    surface,
   });
 
   const accessToken = issueAccessToken(jwtPayload);
@@ -104,6 +107,7 @@ export async function issueSession(
 export async function completeLogin(
   credential: Credential,
   activeRole: UserRoles,
+  surface: TClientSurface,
 ): Promise<IAuthResult> {
   const user = await UserRepository.findUserByIdIncludingDeleted(credential.id);
 
@@ -132,19 +136,22 @@ export async function completeLogin(
   await checkLockout(credential.id);
   await resetLoginAttempts(credential.id);
 
-  return issueSession(user, activeRole);
+  return issueSession(user, activeRole, surface);
 }
 
 // ─── Refresh token / logout ───
 
-export const refreshToken = async (token: string): Promise<ITokenRefreshResult> => {
+export const refreshToken = async (
+  token: string,
+  surface: TClientSurface,
+): Promise<ITokenRefreshResult> => {
   // 1. Verify signature/expiry first — an invalid signature or expired JWT
   //    rejects immediately, with no Redis call needed
   const decodedToken = verifyToken(
     token,
     config.jwt.refresh_token_secret,
     "refresh",
-    { issuer: config.jwt.issuer, audience: config.jwt.audience },
+    { issuer: config.jwt.issuer, audience: surface },
   );
 
   const credentialId = decodedToken.id;
@@ -152,6 +159,13 @@ export const refreshToken = async (token: string): Promise<ITokenRefreshResult> 
   const activeRole = decodedToken.activeRole;
 
   if (!familyId || !activeRole) {
+    throw new UnauthorizedError("Invalid refresh token");
+  }
+
+  // The route owns the surface. A refresh token minted for another app is
+  // rejected before any user lookup or rotation, so it cannot be exchanged
+  // on the wrong surface.
+  if (decodedToken.surface !== surface) {
     throw new UnauthorizedError("Invalid refresh token");
   }
 
@@ -179,6 +193,10 @@ export const refreshToken = async (token: string): Promise<ITokenRefreshResult> 
   //    already revoked
   const stored = await findRefreshTokenState(credentialId, familyId);
   if (!stored) {
+    throw new UnauthorizedError("Invalid refresh token");
+  }
+
+  if (stored.surface !== surface) {
     throw new UnauthorizedError("Invalid refresh token");
   }
 
@@ -215,6 +233,7 @@ export const refreshToken = async (token: string): Promise<ITokenRefreshResult> 
     email: user.email,
     role: user.role,
     activeRole,
+    surface,
   });
 
   const rotated = await rotateRefreshToken(
@@ -260,7 +279,10 @@ export const refreshToken = async (token: string): Promise<ITokenRefreshResult> 
   };
 };
 
-export const logout = async (token: string): Promise<void> => {
-  await revokeRefreshToken(token);
+export const logout = async (
+  token: string | undefined,
+  surface?: TClientSurface,
+): Promise<void> => {
+  await revokeRefreshToken(token, surface);
 };
 

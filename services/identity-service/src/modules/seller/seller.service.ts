@@ -29,6 +29,7 @@ async function sellerRegisterRequest(
   return AuthService.registerSelfService({
     role: [UserRoles.CUSTOMER, UserRoles.SELLER],
     activeRole: UserRoles.SELLER,
+    surface: SELLER_SURFACE,
     email: payload.email,
     password: payload.password,
     name: payload.name,
@@ -55,7 +56,7 @@ async function sellerLogin(
     );
   }
 
-  return AuthService.completeLogin(credential, UserRoles.SELLER);
+  return AuthService.completeLogin(credential, UserRoles.SELLER, SELLER_SURFACE);
 }
 
 export const SellerService = {

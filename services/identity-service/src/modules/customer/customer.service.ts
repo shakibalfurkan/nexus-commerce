@@ -45,6 +45,7 @@ async function customerRegisterRequest(
   return AuthService.registerSelfService({
     role: [UserRoles.CUSTOMER],
     activeRole: UserRoles.CUSTOMER,
+    surface: CUSTOMER_SURFACE,
     email: payload.email,
     password: payload.password,
     name: payload.name,
@@ -71,7 +72,11 @@ async function customerLogin(
     );
   }
 
-  return AuthService.completeLogin(credential, UserRoles.CUSTOMER);
+  return AuthService.completeLogin(
+    credential,
+    UserRoles.CUSTOMER,
+    CUSTOMER_SURFACE,
+  );
 }
 
 /**

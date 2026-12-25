@@ -1,4 +1,5 @@
 import type { UserRoles } from "../../generated/prisma/enums.js";
+import type { TClientSurface } from "../../config/clientSurfaces.js";
 
 export interface IAuthResult {
   id: string;
@@ -33,6 +34,7 @@ export interface IRegisterSelfServiceRequestDTO {
 export interface IRegisterSelfServiceInput {
   role: UserRoles[];
   activeRole: UserRoles;
+  surface: TClientSurface;
   email: string;
   password: string;
   name: string;

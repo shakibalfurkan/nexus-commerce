@@ -59,7 +59,7 @@ async function adminLogin(
     ? UserRoles.SUPER_ADMIN
     : UserRoles.ADMIN;
 
-  return AuthService.completeLogin(credential, activeRole);
+  return AuthService.completeLogin(credential, activeRole, ADMIN_SURFACE);
 }
 
 export const AdminService = {

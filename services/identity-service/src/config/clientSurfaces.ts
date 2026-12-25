@@ -18,20 +18,28 @@ export interface IClientSurfaceConfig {
   clientUrl: string;
   /** Storefront keeps tokens server-side; dashboards use httpOnly cookies. */
   tokenDelivery: TTokenDelivery;
+  /** Surface-owned cookie names, derived from the matched route. */
+  cookies: {
+    access: string;
+    refresh: string;
+  };
 }
 
 export const clientSurfaces: Record<TClientSurface, IClientSurfaceConfig> = {
   [CLIENT_SURFACE.CUSTOMER]: {
     clientUrl: config.customer_client_url,
     tokenDelivery: "body",
+    cookies: { access: "customer_access", refresh: "customer_refresh" },
   },
   [CLIENT_SURFACE.SELLER]: {
     clientUrl: config.seller_client_url,
     tokenDelivery: "cookie",
+    cookies: { access: "seller_access", refresh: "seller_refresh" },
   },
   [CLIENT_SURFACE.ADMIN]: {
     clientUrl: config.admin_client_url,
     tokenDelivery: "cookie",
+    cookies: { access: "admin_access", refresh: "admin_refresh" },
   },
 };
 

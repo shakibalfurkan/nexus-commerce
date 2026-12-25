@@ -79,9 +79,9 @@ function resolveResetPage(clientType: string | undefined): string {
 // ─── Client surface guard (tamper detection) ───
 
 /**
- * Each register/login route declares the surface it serves. A present-but-wrong
- * `X-Client-Type` is treated as tampering and recorded in the audit log; a
- * missing header is a plain 400.
+ * Each register/login route attaches the surface it serves from the route
+ * itself. The check remains as a wiring guard; a client-supplied
+ * `X-Client-Type` can never influence it.
  */
 async function assertClientSurface(
   expected: TClientSurface,
@@ -204,7 +204,7 @@ async function registerSelfService(
     throw new InternalServerError("User registration failed. Please try again.");
   }
 
-  return issueSession(user, input.activeRole);
+  return issueSession(user, input.activeRole, input.surface);
 }
 
 async function resendEmailVerification(userId: string): Promise<void> {
