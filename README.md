@@ -169,9 +169,11 @@ The three frontends are `apps/customer-web` (`http://localhost:3000`),
 `apps/seller-web` (`http://seller.localhost:5173`), and `apps/admin-web`
 (`http://admin.localhost:5174`). Run just those with
 `pnpm dev --filter=customer-web --filter=seller-web --filter=admin-web` (plain
-`pnpm dev` also starts services). The dashboards use distinct dev hostnames so
-their `accessToken`/`refreshToken` cookies don't collide on `localhost`. Keep
-`ALLOWED_ORIGINS` / `*_CLIENT_URL` in sync with those three origins.
+`pnpm dev` also starts services). Sessions use per-surface cookie names
+(`customer_access`/`customer_refresh`, `seller_access`/`seller_refresh`,
+`admin_access`/`admin_refresh`), so seller and admin sessions can coexist on
+`localhost` subdomains without overwriting each other. Keep `ALLOWED_ORIGINS` /
+`*_CLIENT_URL` in sync with those three origins.
 
 ### Stripe test mode
 

@@ -14,14 +14,12 @@ token-bearing responses. Everything below remains intentionally out of scope.
   `/sellers/register` return `"Email already in use"` (`modules/auth/auth.service.ts:250`).
   Login is enumeration-safe, but registration is not. Consider a neutral
   response plus an out-of-band "account exists" email.
-- **Customer-web tokens are not HttpOnly.** `clientType === "customer-web"`
-  receives `accessToken` and `refreshToken` in the JSON body
-  (`utils/sendSessionResponse.ts:34-36`). Only seller/admin get cookies. If the
-  storefront ever exposes those tokens to client JS, they are XSS-extractable.
-- **`SameSite=None` in production.** Cross-site dashboards force this
-  (`utils/cookieHandler.ts:16`). The new `requireTrustedOrigin` middleware now
-  blocks unsafe cookie-authenticated requests from unknown origins, but a BFF /
-  same-site proxy would remove the need for `None` entirely.
+- ~~**Customer-web tokens are not HttpOnly.**~~ Resolved: customer-web stores
+  tokens in `customer_access`/`customer_refresh` `HttpOnly` cookies set by the
+  Next.js server; tokens are never exposed to browser JavaScript.
+- ~~**`SameSite=None` in production.**~~ Resolved: same-origin `/api/*` proxies
+  allow `SameSite=Lax` cookies in production; `requireTrustedOrigin` also
+  enforces `Origin` and rejects `Sec-Fetch-Site: cross-site`.
 - **Rate limiter does not fail open as documented.** On Redis errors it falls
   back to an in-memory store (`middlewares/rateLimiter.ts:74-105`), which can
   still reject traffic on the instance that saw the failure. AGENTS.md calls

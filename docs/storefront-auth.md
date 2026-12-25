@@ -1,7 +1,7 @@
 # Storefront Auth (Next.js BFF) — Design
 
-Status: design only. No storefront code exists yet; this document defines the
-contract the Next.js customer storefront must implement.
+Status: implemented by `apps/customer-web`; this document defines the
+customer-web server-side session contract.
 
 The customer storefront is a server-side BFF. The browser never talks to
 `identity-service` directly and never receives a token it can read.
@@ -26,12 +26,12 @@ The BFF owns two cookies on its own origin:
 
 | Cookie | Contents | Attributes |
 | --- | --- | --- |
-| `accessToken` | short-lived access JWT | `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` |
-| `refreshToken` | rotating refresh JWT | `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` |
+| `customer_access` | short-lived access JWT | `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` in production |
+| `customer_refresh` | rotating refresh JWT | `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` in production |
 
 Rules:
 
-- `Secure` always (including preview environments; use HTTPS there too).
+- `Secure` in production/previews (HTTPS only); never set `Domain`.
 - `SameSite=Lax` is required. Do not use `None`; the dashboard-only
   cross-site setup does not apply to a same-site BFF.
 - No `Domain` attribute (host-only cookie) unless a deliberate subdomain
@@ -39,10 +39,14 @@ Rules:
 - `Path=/` so `proxy.ts` sees the cookies on every route.
 - Cookie `maxAge` must not outlive the token the server put in it.
 
-`identity-service` returns tokens in the response body only for
-`X-Client-Type: customer-web`. The BFF sends that header, reads the tokens from
-the JSON body, and writes the cookies itself. The tokens never reach the
-browser.
+`identity-service` returns tokens in the response body only for the
+`/customers/*` surface (and never sets cookies there). The BFF calls
+`/customers/login`, `/customers/register`, `/customers/refresh-token`, and
+`/customers/logout` with `X-Client-Type: customer-web`, reads tokens from the
+JSON body, and writes/clears `customer_access`/`customer_refresh` itself. The
+tokens never reach the browser. Customer refresh tokens carry `surface:
+"customer-web"` in the JWT and Redis family record, so they cannot be used on
+seller/admin routes.
 
 ## Refresh only in `proxy.ts`
 
@@ -60,9 +64,9 @@ a session.
 
 On successful refresh:
 
-1. Call `POST /auth/refresh` with `X-Client-Type: customer-web`, carrying the
-   refresh token (cookie or body).
-2. Receive the new `accessToken` and `refreshToken` in the body.
+1. Call `POST /customers/refresh-token` with `X-Client-Type: customer-web`,
+   carrying the refresh token (`{ refreshToken }` from the server-held cookie).
+2. Receive the new access and refresh tokens in the body.
 3. Write the new cookies to **both**:
    - `request.cookies.set(...)` so the current request/render sees the new
      session immediately, and
@@ -127,8 +131,9 @@ Next.js server's single egress address.
 
 - No refresh in Client Components, Server Actions, or the browser.
 - No token in URLs, HTML, logs, or error reports.
-- Logout: call identity-service logout, then clear both cookies with exactly
-  the attributes used to set them.
+- Logout: call `POST /customers/logout` with the server-held refresh token,
+  then clear `customer_access`/`customer_refresh` with exactly the attributes
+  used to set them.
 - If Redis/identity-service is unavailable, fail the request explicitly; do not
   silently downgrade to client-side tokens.
 - Access-token and refresh-token lifetimes are enforced server-side; the BFF

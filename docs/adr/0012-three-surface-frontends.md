@@ -24,10 +24,9 @@ Two additional constraints matter:
    seller and admin UI, so a shared dashboard saves code but gives no user a
    combined experience.
 2. **Cookies follow the host that sets them.** The identity service sets
-   `accessToken` / `refreshToken` cookies. If both dashboards call the gateway
-   cross-origin, both sessions land on the gateway host and overwrite each
-   other. Per-app cookie isolation requires each app to be the origin the
-   browser sees.
+   session cookies. If both dashboards call the gateway cross-origin, both
+   sessions land on the gateway host and overwrite each other. Per-app cookie
+   isolation requires each app to be the origin the browser sees.
 
 ## Decision
 
@@ -115,3 +114,23 @@ its own config, signing, ORM-specific error handling, and DB-backed middleware.
 - **Package policy.** `packages/ui` + `packages/api-client` for the frontend;
   `@nexus/service-kit` for backend primitives. Nothing else is shared until
   duplication is proven.
+
+## Amendment (2026-12-25): per-surface session isolation
+
+The original decision relied on hostname isolation alone with shared
+`accessToken`/`refreshToken` cookie names. That was hardened before
+implementation to defense-in-depth:
+
+- Cookie names are per surface: `customer_access`/`customer_refresh` (set and
+  cleared only by the Next.js server), `seller_access`/`seller_refresh`, and
+  `admin_access`/`admin_refresh`.
+- Identity-service derives the surface from the matched route
+  (`/customers/*`, `/sellers/*`, `/admins/*`), never from a client header.
+- Session routes are surface-scoped: `/<surface>/refresh-token` and
+  `/<surface>/logout`. Refresh tokens are bound to their surface in the JWT
+  `aud` and `surface` claims and the Redis refresh-family record, and a token
+  minted for one surface is rejected on another.
+- Logout revokes and clears only the current route surface's cookies, so
+  concurrent seller/admin sessions survive.
+- Dashboard Vercel configs rewrite `/api/:path*` before the SPA fallback and
+  disable rewrite caching for `/api/:path*`.
