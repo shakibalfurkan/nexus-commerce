@@ -107,13 +107,14 @@ const activeUser = (role: string[]) => ({
   deletedAt: null,
 });
 
-const decoded = (role: string[], activeRole: string) => ({
+const decoded = (role: string[], activeRole: string, surface = "customer-web") => ({
   id: "u1",
   email: "old@example.com",
   role,
   activeRole,
   familyId: "fam-1",
   tokenType: "refresh",
+  surface,
 });
 
 describe("refresh token", () => {
@@ -127,6 +128,7 @@ describe("refresh token", () => {
     refreshRepo.findRefreshTokenState.mockResolvedValue({
       tokenHash: "presented-hash",
       familyCreatedAt: Date.now(),
+      surface: "customer-web",
     });
     refreshRepo.rotateRefreshToken.mockResolvedValue({
       token: "new-refresh-token",
@@ -135,7 +137,7 @@ describe("refresh token", () => {
   });
 
   it("rotates a valid token and issues a new access token", async () => {
-    const result = await AuthService.refreshToken("good-token");
+    const result = await AuthService.refreshToken("good-token", "customer-web");
 
     expect(result.refreshToken).toBe("new-refresh-token");
     expect(result.accessToken).toBeTruthy();
@@ -143,7 +145,11 @@ describe("refresh token", () => {
       "u1",
       "fam-1",
       "presented-hash",
-      expect.objectContaining({ id: "u1", activeRole: "CUSTOMER" }),
+      expect.objectContaining({
+        id: "u1",
+        activeRole: "CUSTOMER",
+        surface: "customer-web",
+      }),
       expect.any(Number),
     );
   });
@@ -153,7 +159,7 @@ describe("refresh token", () => {
       activeUser(["CUSTOMER", "SELLER"]),
     );
 
-    await AuthService.refreshToken("good-token");
+    await AuthService.refreshToken("good-token", "customer-web");
 
     expect(refreshRepo.rotateRefreshToken).toHaveBeenCalledWith(
       "u1",
@@ -162,6 +168,7 @@ describe("refresh token", () => {
       expect.objectContaining({
         email: "user@example.com",
         role: ["CUSTOMER", "SELLER"],
+        surface: "customer-web",
       }),
       expect.any(Number),
     );
@@ -171,9 +178,12 @@ describe("refresh token", () => {
     refreshRepo.findRefreshTokenState.mockResolvedValue({
       tokenHash: "stored-hash",
       familyCreatedAt: Date.now(),
+      surface: "customer-web",
     });
 
-    await expect(AuthService.refreshToken("old-token")).rejects.toThrow(
+    await expect(
+      AuthService.refreshToken("old-token", "customer-web"),
+    ).rejects.toThrow(
       /revoked/,
     );
 
@@ -185,11 +195,14 @@ describe("refresh token", () => {
     refreshRepo.findRefreshTokenState.mockResolvedValue({
       tokenHash: "current-hash",
       familyCreatedAt: Date.now(),
+      surface: "customer-web",
       previousTokenHash: "presented-hash",
       previousRotatedAt: Date.now() - 1000,
     });
 
-    await expect(AuthService.refreshToken("old-token")).rejects.toMatchObject({
+    await expect(
+      AuthService.refreshToken("old-token", "customer-web"),
+    ).rejects.toMatchObject({
       statusCode: 409,
     });
 
@@ -201,11 +214,14 @@ describe("refresh token", () => {
     refreshRepo.findRefreshTokenState.mockResolvedValue({
       tokenHash: "current-hash",
       familyCreatedAt: Date.now(),
+      surface: "customer-web",
       previousTokenHash: "presented-hash",
       previousRotatedAt: Date.now() - 11_000,
     });
 
-    await expect(AuthService.refreshToken("old-token")).rejects.toThrow(
+    await expect(
+      AuthService.refreshToken("old-token", "customer-web"),
+    ).rejects.toThrow(
       /revoked/,
     );
 
@@ -218,16 +234,20 @@ describe("refresh token", () => {
       .mockResolvedValueOnce({
         tokenHash: "presented-hash",
         familyCreatedAt: Date.now(),
+        surface: "customer-web",
       })
       .mockResolvedValueOnce({
         tokenHash: "new-hash",
         familyCreatedAt: Date.now(),
+        surface: "customer-web",
         previousTokenHash: "presented-hash",
         previousRotatedAt: Date.now(),
       });
     refreshRepo.rotateRefreshToken.mockResolvedValue(null);
 
-    await expect(AuthService.refreshToken("good-token")).rejects.toMatchObject({
+    await expect(
+      AuthService.refreshToken("good-token", "customer-web"),
+    ).rejects.toMatchObject({
       statusCode: 409,
     });
 
@@ -242,10 +262,21 @@ describe("refresh token", () => {
       deletedAt: "2026-01-01T00:00:00.000Z",
     });
 
-    await expect(AuthService.refreshToken("good-token")).rejects.toThrow();
+    await expect(
+      AuthService.refreshToken("good-token", "customer-web"),
+    ).rejects.toThrow();
 
     expect(refreshRepo.revokeAllRefreshTokens).toHaveBeenCalledWith("u1");
     expect(refreshRepo.rotateRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it("revokes the presented refresh family on logout for its surface", async () => {
+    await AuthService.logout("refresh-token", "seller-web");
+
+    expect(refreshRepo.revokeRefreshToken).toHaveBeenCalledWith(
+      "refresh-token",
+      "seller-web",
+    );
   });
 
   it("rejects and revokes the family when the active role was removed", async () => {
@@ -253,9 +284,53 @@ describe("refresh token", () => {
       activeUser(["SELLER"]),
     );
 
-    await expect(AuthService.refreshToken("good-token")).rejects.toThrow();
+    await expect(
+      AuthService.refreshToken("good-token", "customer-web"),
+    ).rejects.toThrow();
 
     expect(refreshRepo.revokeTokenFamily).toHaveBeenCalledWith("u1", "fam-1");
+    expect(refreshRepo.rotateRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it("verifies refresh tokens against the route surface audience", async () => {
+    await AuthService.refreshToken("good-token", "customer-web");
+
+    expect(verifyTokenMock).toHaveBeenCalledWith(
+      "good-token",
+      "refresh-secret",
+      "refresh",
+      expect.objectContaining({ audience: "customer-web" }),
+    );
+  });
+
+  it("rejects a refresh token minted for another surface without spending it", async () => {
+    verifyTokenMock.mockReturnValue(
+      decoded(["CUSTOMER", "SELLER"], "SELLER", "seller-web"),
+    );
+
+    await expect(
+      AuthService.refreshToken("seller-token", "admin-web"),
+    ).rejects.toMatchObject({ statusCode: 401 });
+
+    expect(userRepo.findUserByIdIncludingDeleted).not.toHaveBeenCalled();
+    expect(refreshRepo.findRefreshTokenState).not.toHaveBeenCalled();
+    expect(refreshRepo.rotateRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it("rejects when the stored family surface does not match the route", async () => {
+    verifyTokenMock.mockReturnValue(
+      decoded(["CUSTOMER", "SELLER"], "SELLER", "seller-web"),
+    );
+    refreshRepo.findRefreshTokenState.mockResolvedValue({
+      tokenHash: "presented-hash",
+      familyCreatedAt: Date.now(),
+      surface: "admin-web",
+    });
+
+    await expect(
+      AuthService.refreshToken("seller-token", "seller-web"),
+    ).rejects.toMatchObject({ statusCode: 401 });
+
     expect(refreshRepo.rotateRefreshToken).not.toHaveBeenCalled();
   });
 });

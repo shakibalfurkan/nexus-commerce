@@ -137,6 +137,7 @@ const hashedOtp = hmacSha256Hex(plaintextOtp, "internal-secret");
 const registration = {
   role: [UserRoles.CUSTOMER],
   activeRole: UserRoles.CUSTOMER,
+  surface: "customer-web" as const,
   email,
   password: "Passw0rd!",
   name: "A User",

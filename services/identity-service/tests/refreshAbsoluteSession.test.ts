@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import jwt from "jsonwebtoken";
 import { ABSOLUTE_SESSION_TTL_SECONDS } from "../src/constant/session.js";
 
 const { redisMock } = vi.hoisted(() => ({
@@ -28,7 +29,7 @@ vi.mock("../src/utils/logger.js", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { rotateRefreshToken } from "../src/repositories/refreshToken.js";
+import { revokeRefreshToken, rotateRefreshToken } from "../src/repositories/refreshToken.js";
 import { UserRoles } from "../src/generated/prisma/enums.js";
 
 const payload = {
@@ -36,6 +37,7 @@ const payload = {
   email: "user@example.com",
   role: [UserRoles.CUSTOMER],
   activeRole: UserRoles.CUSTOMER,
+  surface: "customer-web" as const,
 };
 
 describe("absolute session lifetime", () => {
@@ -71,5 +73,51 @@ describe("absolute session lifetime", () => {
       ABSOLUTE_SESSION_TTL_SECONDS - ageSeconds + 2,
     );
     expect(ttl).toBeLessThan(25 * 24 * 60 * 60);
+  });
+
+  it("binds rotated refresh tokens to the surface through aud", async () => {
+    redisMock.eval.mockResolvedValue(1);
+
+    const rotated = await rotateRefreshToken(
+      "u1",
+      "fam-1",
+      "old-hash",
+      payload,
+      Date.now(),
+    );
+
+    expect(rotated).not.toBeNull();
+    const decoded = jwt.verify(rotated!.token, "refresh-secret", {
+      audience: "customer-web",
+    }) as { aud?: string; surface?: string };
+
+    expect(decoded.aud).toBe("customer-web");
+    expect(decoded.surface).toBe("customer-web");
+    expect(() =>
+      jwt.verify(rotated!.token, "refresh-secret", {
+        audience: "nexus-clients",
+      }),
+    ).toThrow();
+  });
+
+  it("does not revoke a family when the token surface differs from logout", async () => {
+    redisMock.del.mockClear();
+    const token = jwt.sign(
+      {
+        id: "u1",
+        familyId: "fam-1",
+        surface: "seller-web",
+        tokenType: "refresh",
+      },
+      "refresh-secret",
+      { expiresIn: "7d" },
+    );
+
+    await revokeRefreshToken(token, "admin-web");
+    expect(redisMock.del).not.toHaveBeenCalled();
+
+    await revokeRefreshToken(token, "seller-web");
+    expect(redisMock.del).toHaveBeenCalledTimes(1);
+    expect(redisMock.del).toHaveBeenCalledWith(expect.stringContaining("fam-1"));
   });
 });

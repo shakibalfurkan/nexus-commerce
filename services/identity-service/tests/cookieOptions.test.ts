@@ -13,12 +13,32 @@ describe("cookie clearing", () => {
       clearCookie: vi.fn(),
     };
 
-    setCookie(res as never, "refreshToken", "value");
-    clearCookie(res as never, "refreshToken");
+    setCookie(res as never, "seller_refresh", "value");
+    clearCookie(res as never, "seller_refresh");
 
     const setOptions = res.cookie.mock.calls[0]?.[2] as Record<string, unknown>;
     const { maxAge: _maxAge, ...expected } = setOptions;
 
-    expect(res.clearCookie).toHaveBeenCalledWith("refreshToken", expected);
+    expect(res.clearCookie).toHaveBeenCalledWith("seller_refresh", expected);
+  });
+
+  it("uses Lax, HttpOnly, Secure cookies in production", () => {
+    const res = {
+      cookie: vi.fn(),
+      clearCookie: vi.fn(),
+    };
+
+    setCookie(res as never, "seller_refresh", "value");
+
+    expect(res.cookie).toHaveBeenCalledWith(
+      "seller_refresh",
+      "value",
+      expect.objectContaining({
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+      }),
+    );
   });
 });

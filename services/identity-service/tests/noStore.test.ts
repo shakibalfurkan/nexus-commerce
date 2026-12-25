@@ -45,13 +45,14 @@ describe("token response delivery", () => {
       );
 
       expect(result).toEqual({});
+      const prefix = surface === "seller-web" ? "seller" : "admin";
       expect(res.cookie).toHaveBeenCalledWith(
-        "accessToken",
+        `${prefix}_access`,
         "access",
         expect.objectContaining({ httpOnly: true }),
       );
       expect(res.cookie).toHaveBeenCalledWith(
-        "refreshToken",
+        `${prefix}_refresh`,
         "refresh",
         expect.objectContaining({ httpOnly: true }),
       );

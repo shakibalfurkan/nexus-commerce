@@ -116,6 +116,7 @@ import { AuthDomainEventTypes } from "@nexus/event-contracts";
 const validRegistration = {
   role: [UserRoles.CUSTOMER],
   activeRole: UserRoles.CUSTOMER,
+  surface: "customer-web" as const,
   email: "  User@Example.COM ",
   password: "Passw0rd!",
   name: "  Ada Lovelace  ",
@@ -175,6 +176,7 @@ describe("self-service registration", () => {
         email: "user@example.com",
         role: [UserRoles.CUSTOMER],
         activeRole: UserRoles.CUSTOMER,
+        surface: "customer-web",
       }),
       input.id,
     );

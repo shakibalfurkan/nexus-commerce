@@ -35,26 +35,30 @@ describe("requireTrustedOrigin", () => {
 
   it("allows safe methods even when a cookie is present", () => {
     const { run, next } = call("GET", "https://evil.test", {
-      accessToken: "a",
+      seller_access: "a",
     });
     expect(run).not.toThrow();
     expect(next).toHaveBeenCalled();
   });
 
-  it.each(["accessToken", "refreshToken"])(
-    "allows a %s cookie from a configured client origin",
-    (cookie) => {
-      const { run, next } = call("POST", "http://localhost:5173", {
-        [cookie]: "token",
-      });
-      expect(run).not.toThrow();
-      expect(next).toHaveBeenCalled();
-    },
-  );
+  it.each([
+    "customer_access",
+    "customer_refresh",
+    "seller_access",
+    "seller_refresh",
+    "admin_access",
+    "admin_refresh",
+  ])("allows a %s cookie from a configured client origin", (cookie) => {
+    const { run, next } = call("POST", "http://localhost:5173", {
+      [cookie]: "token",
+    });
+    expect(run).not.toThrow();
+    expect(next).toHaveBeenCalled();
+  });
 
   it("allows an explicitly allowlisted origin", () => {
     const { run, next } = call("DELETE", "https://ops.nexus.test", {
-      accessToken: "a",
+      seller_access: "a",
     });
     expect(run).not.toThrow();
     expect(next).toHaveBeenCalled();
@@ -62,19 +66,35 @@ describe("requireTrustedOrigin", () => {
 
   it("normalizes a trailing slash on the origin", () => {
     const { run, next } = call("POST", "http://localhost:5174/", {
-      refreshToken: "r",
+      admin_refresh: "r",
     });
     expect(run).not.toThrow();
     expect(next).toHaveBeenCalled();
   });
 
   it("rejects a cookie-authenticated request from an unknown origin", () => {
-    const { run } = call("POST", "https://evil.test", { accessToken: "a" });
+    const { run } = call("POST", "https://evil.test", { admin_access: "a" });
     expect(run).toThrow(/origin is not allowed/);
   });
 
   it("rejects a cookie-authenticated request with no Origin header", () => {
-    const { run } = call("POST", undefined, { refreshToken: "r" });
+    const { run } = call("POST", undefined, { customer_refresh: "r" });
     expect(run).toThrow(/origin is not allowed/);
+  });
+
+  it("rejects a cookie-authenticated request marked cross-site", () => {
+    const req = {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:5173",
+        "sec-fetch-site": "cross-site",
+      },
+      cookies: { seller_refresh: "r" },
+    } as any;
+    const next = vi.fn();
+    expect(() => requireTrustedOrigin(req, {} as any, next)).toThrow(
+      /origin is not allowed/,
+    );
+    expect(next).not.toHaveBeenCalled();
   });
 });
