@@ -70,8 +70,8 @@ const envSchema = zod
       .default(30 * 60 * 1000),
     SUPPORTED_CURRENCIES: currencyList,
     CUSTOMER_CLIENT_URL: zod.string().default("http://localhost:3000"),
-    SELLER_CLIENT_URL: zod.string().default("http://localhost:5173"),
-    ADMIN_CLIENT_URL: zod.string().default("http://localhost:5174"),
+    SELLER_CLIENT_URL: zod.string().default("http://seller.localhost:5173"),
+    ADMIN_CLIENT_URL: zod.string().default("http://admin.localhost:5174"),
     ALLOWED_ORIGINS: optionalString,
   })
   .superRefine((env, ctx) => {

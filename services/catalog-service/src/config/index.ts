@@ -41,8 +41,8 @@ const envSchema = zod.object({
   CLOUDINARY_API_KEY: optionalString,
   CLOUDINARY_API_SECRET: optionalString,
   CUSTOMER_CLIENT_URL: zod.string().default("http://localhost:3000"),
-  SELLER_CLIENT_URL: zod.string().default("http://localhost:5173"),
-  ADMIN_CLIENT_URL: zod.string().default("http://localhost:5174"),
+  SELLER_CLIENT_URL: zod.string().default("http://seller.localhost:5173"),
+  ADMIN_CLIENT_URL: zod.string().default("http://admin.localhost:5174"),
   ALLOWED_ORIGINS: optionalString,
 });
 
