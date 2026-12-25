@@ -2,6 +2,32 @@
 
 Next.js App Router, SSR-first. Dev port `3000` (`http://localhost:3000`).
 
-- `/api/*` is rewritten to `GATEWAY_URL` in `next.config.ts` so browser calls stay same-origin.
+- Auth mutations are Server Actions in `features/auth/actions.ts`: they call
+  the gateway server-side (never forwarding browser cookies), validate with
+  `@nexus/contracts`, receive tokens only in the JSON body for
+  `X-Client-Type: customer-web`, and persist them in server-owned `httpOnly`
+  `customer_access`/`customer_refresh` cookies (`SameSite=Lax`, `Secure` in
+  production, no `Domain`, `maxAge` from JWT expiry). Identity-service never
+  sets these cookies; the Next.js server sets and clears them with identical
+  attributes. Actions return `Result<T>` and never expose tokens to browser
+  code.
+- Server Components read the signed-in user through `getCurrentUser()` (React
+  `cache()` + authoritative `GET /users/me`); tokens are never decoded in the
+  browser. The only browser-facing BFF read is `GET /api/auth/me` (same-origin,
+  `no-store`, user DTO only). There is no catch-all `/api/*` rewrite.
+- `proxy.ts` refreshes the session only when the access token is near expiry
+  and a refresh cookie exists via `/customers/refresh-token` (tokens returned
+  in the JSON body, surface-bound via JWT `aud`/`surface` and Redis), promotes
+  rotated cookies on both request and response, clears cookies only on a
+  refresh `401`, and keeps the session on `409`/transient/rate-limit
+  failures. Logout calls `/customers/logout`.
+- Server-side gateway calls sign the real browser IP with server-only
+  `CLIENT_IP_HMAC_SECRET` for identity-service rate limiting; platform IP
+  headers are trusted only when the runtime has `VERCEL=1`, otherwise the TCP
+  peer address is used.
+- `?next=` redirects are validated by `safeNextPath` (relative same-origin
+  paths only). Logout revokes the refresh family, clears cookies, clears the
+  query cache, and lands on a no-store login route.
 - Env is validated with Zod in `env.ts`; see `.env.example`.
-- Shared components come from `@nexus/ui` (`packages/ui`), styled by the single shared `globals.css`.
+- Shared components come from `@nexus/ui` (`packages/ui`), styled by the single
+  shared `globals.css`. Components live in `features/auth/components/`.
