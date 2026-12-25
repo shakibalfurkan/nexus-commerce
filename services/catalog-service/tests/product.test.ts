@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import supertest from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { createApp } from "../src/app.js";
@@ -6,7 +6,6 @@ import { ShopModel } from "../src/modules/shop/shop.model.js";
 import { CategoryModel } from "../src/modules/category/category.model.js";
 import { ProductModel } from "../src/modules/product/product.model.js";
 import { OutboxEventModel } from "../src/events/outboxEvent.model.js";
-import { connectTestDb, clearDb, disconnectTestDb } from "./helpers/testDb.js";
 import { bearer, mintToken } from "./helpers/auth.js";
 import { installIdentityMock } from "./helpers/identity.js";
 
@@ -19,18 +18,7 @@ let adminToken: string;
 let categoryId: string;
 let identity: ReturnType<typeof installIdentityMock>;
 
-beforeAll(async () => {
-  await connectTestDb();
-  await Promise.all([
-    ShopModel.createIndexes(),
-    CategoryModel.createIndexes(),
-    ProductModel.createIndexes(),
-    OutboxEventModel.createIndexes(),
-  ]);
-});
-
 beforeEach(async () => {
-  await clearDb();
   identity = installIdentityMock();
   sellerId = uuidv4();
   sellerToken = mintToken("SELLER", sellerId);
@@ -54,10 +42,6 @@ afterEach(() => {
   identity.restore();
 });
 
-afterAll(async () => {
-  await disconnectTestDb();
-});
-
 async function createProduct(overrides: Record<string, unknown> = {}) {
   const res = await request
     .post("/api/v1/sellers/products")
@@ -76,7 +60,9 @@ async function createProduct(overrides: Record<string, unknown> = {}) {
 
 describe("product CRUD + money validation", () => {
   it("creates ACTIVE product with auto slug, integer money, attributes", async () => {
-    const res = await createProduct({ attributes: [{ name: "color", value: "red" }] });
+    const res = await createProduct({
+      attributes: [{ name: "color", value: "red" }],
+    });
     expect(res.status).toBe(201);
     expect(res.body.data.slug).toBe("wireless-headphones");
     expect(res.body.data.priceAmountMinor).toBe(4999);
@@ -93,15 +79,25 @@ describe("product CRUD + money validation", () => {
   });
 
   it("rejects unknown category and duplicate supplied slug", async () => {
-    expect((await createProduct({ categoryId: "aaaaaaaaaaaaaaaaaaaaaaaa" })).status).toBe(400);
+    expect(
+      (await createProduct({ categoryId: "aaaaaaaaaaaaaaaaaaaaaaaa" })).status,
+    ).toBe(400);
     await createProduct({ slug: "my-slug" });
-    expect((await createProduct({ slug: "my-slug", title: "Other Title" })).status).toBe(409);
+    expect(
+      (await createProduct({ slug: "my-slug", title: "Other Title" })).status,
+    ).toBe(409);
   });
 
   it("other sellers cannot read/patch my product (404 scoped)", async () => {
     const created = await createProduct();
     const other = mintToken("SELLER", uuidv4());
-    expect((await request.get(`/api/v1/sellers/products/${created.body.data.id}`).set(bearer(other))).status).toBe(404);
+    expect(
+      (
+        await request
+          .get(`/api/v1/sellers/products/${created.body.data.id}`)
+          .set(bearer(other))
+      ).status,
+    ).toBe(404);
     const patch = await request
       .patch(`/api/v1/sellers/products/${created.body.data.id}`)
       .set(bearer(other))
@@ -123,7 +119,9 @@ describe("product CRUD + money validation", () => {
       .send({ title: "Revive Me" });
     expect(patch.status).toBe(400);
 
-    const events = await OutboxEventModel.find({ eventType: "product.archived" });
+    const events = await OutboxEventModel.find({
+      eventType: "product.archived",
+    });
     expect(events).toHaveLength(1);
   });
 });
@@ -133,8 +131,12 @@ describe("public visibility + search/filter/pagination", () => {
     await createProduct({ status: "DRAFT", title: "Draft Widget" });
     const pub = await request.get("/api/v1/products?q=Draft");
     expect(pub.body.data).toHaveLength(0);
-    expect((await request.get("/api/v1/products/draft-widget")).status).toBe(404);
-    const own = await request.get("/api/v1/sellers/products?status=DRAFT").set(bearer(sellerToken));
+    expect((await request.get("/api/v1/products/draft-widget")).status).toBe(
+      404,
+    );
+    const own = await request
+      .get("/api/v1/sellers/products?status=DRAFT")
+      .set(bearer(sellerToken));
     expect(own.body.data).toHaveLength(1);
   });
 
@@ -144,7 +146,9 @@ describe("public visibility + search/filter/pagination", () => {
       .patch(`/api/v1/admins/shops/${created.body.data.shopId}/status`)
       .set(bearer(adminToken))
       .send({ status: "SUSPENDED", reason: "Policy violation" });
-    expect((await request.get("/api/v1/products/wireless-headphones")).status).toBe(404);
+    expect(
+      (await request.get("/api/v1/products/wireless-headphones")).status,
+    ).toBe(404);
     expect((await request.get("/api/v1/products")).body.data).toHaveLength(0);
 
     // Reinstating the moderation status reveals the product again; the
@@ -153,19 +157,27 @@ describe("public visibility + search/filter/pagination", () => {
       .patch(`/api/v1/admins/shops/${created.body.data.shopId}/status`)
       .set(bearer(adminToken))
       .send({ status: "ACTIVE" });
-    expect((await request.get("/api/v1/products/wireless-headphones")).status).toBe(200);
+    expect(
+      (await request.get("/api/v1/products/wireless-headphones")).status,
+    ).toBe(200);
 
     await ShopModel.updateOne(
       { _id: created.body.data.shopId },
       { $set: { accountHidden: true } },
     );
-    expect((await request.get("/api/v1/products/wireless-headphones")).status).toBe(404);
+    expect(
+      (await request.get("/api/v1/products/wireless-headphones")).status,
+    ).toBe(404);
     expect((await request.get("/api/v1/products")).body.data).toHaveLength(0);
   });
 
   it("text-searches title/description and embeds shop summary", async () => {
     await createProduct();
-    await createProduct({ title: "Plain Mug", description: "Ceramic coffee mug", slug: "plain-mug" });
+    await createProduct({
+      title: "Plain Mug",
+      description: "Ceramic coffee mug",
+      slug: "plain-mug",
+    });
     const res = await request.get("/api/v1/products?q=noise%20cancelling");
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(1);
@@ -189,11 +201,19 @@ describe("public visibility + search/filter/pagination", () => {
         { name: "size", value: "L" },
       ],
     });
-    const attr = await request.get("/api/v1/products?attr=color:red&attr=size:M");
-    expect(attr.body.data.map((p: { slug: string }) => p.slug)).toEqual(["red-one"]);
+    const attr = await request.get(
+      "/api/v1/products?attr=color:red&attr=size:M",
+    );
+    expect(attr.body.data.map((p: { slug: string }) => p.slug)).toEqual([
+      "red-one",
+    ]);
     const price = await request.get("/api/v1/products?priceMinMinor=10000");
-    expect(price.body.data.map((p: { slug: string }) => p.slug)).toEqual(["red-two"]);
-    const badRange = await request.get("/api/v1/products?priceMinMinor=10&priceMaxMinor=5");
+    expect(price.body.data.map((p: { slug: string }) => p.slug)).toEqual([
+      "red-two",
+    ]);
+    const badRange = await request.get(
+      "/api/v1/products?priceMinMinor=10&priceMaxMinor=5",
+    );
     expect(badRange.status).toBe(400);
   });
 
@@ -203,13 +223,18 @@ describe("public visibility + search/filter/pagination", () => {
     await createProduct({ slug: "p200", title: "P200", priceAmountMinor: 200 });
 
     const page1 = await request.get("/api/v1/products?sort=price_asc&limit=2");
-    expect(page1.body.data.map((p: { slug: string }) => p.slug)).toEqual(["p100", "p200"]);
+    expect(page1.body.data.map((p: { slug: string }) => p.slug)).toEqual([
+      "p100",
+      "p200",
+    ]);
     expect(page1.body.meta.hasMore).toBe(true);
 
     const page2 = await request.get(
       `/api/v1/products?sort=price_asc&limit=2&cursor=${page1.body.meta.nextCursor}`,
     );
-    expect(page2.body.data.map((p: { slug: string }) => p.slug)).toEqual(["p300"]);
+    expect(page2.body.data.map((p: { slug: string }) => p.slug)).toEqual([
+      "p300",
+    ]);
     expect(page2.body.meta.hasMore).toBe(false);
 
     const clamped = await request.get("/api/v1/products?limit=500");

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import supertest from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { createApp } from "../src/app.js";
@@ -6,7 +6,6 @@ import { ShopModel } from "../src/modules/shop/shop.model.js";
 import { CategoryModel } from "../src/modules/category/category.model.js";
 import { ProductModel } from "../src/modules/product/product.model.js";
 import { ReviewModel } from "../src/modules/review/review.model.js";
-import { connectTestDb, clearDb, disconnectTestDb } from "./helpers/testDb.js";
 import { bearer, mintToken } from "./helpers/auth.js";
 import { installIdentityMock } from "./helpers/identity.js";
 
@@ -21,18 +20,7 @@ let productId: string;
 let shopId: string;
 let identity: ReturnType<typeof installIdentityMock>;
 
-beforeAll(async () => {
-  await connectTestDb();
-  await Promise.all([
-    ShopModel.createIndexes(),
-    CategoryModel.createIndexes(),
-    ProductModel.createIndexes(),
-    ReviewModel.createIndexes(),
-  ]);
-});
-
 beforeEach(async () => {
-  await clearDb();
   identity = installIdentityMock();
   sellerId = uuidv4();
   sellerToken = mintToken("SELLER", sellerId);
@@ -66,10 +54,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   identity.restore();
-});
-
-afterAll(async () => {
-  await disconnectTestDb();
 });
 
 async function putReview(token: string, rating: number, comment?: string) {

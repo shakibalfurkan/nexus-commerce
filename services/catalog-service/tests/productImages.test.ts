@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import supertest from "supertest";
 import { v4 as uuidv4 } from "uuid";
 
@@ -25,7 +25,6 @@ import { CategoryModel } from "../src/modules/category/category.model.js";
 import { ProductModel } from "../src/modules/product/product.model.js";
 import { OutboxEventModel } from "../src/events/outboxEvent.model.js";
 import { uploadsDir } from "../src/middlewares/uploadImages.js";
-import { connectTestDb, clearDb, disconnectTestDb } from "./helpers/testDb.js";
 import { bearer, mintToken } from "./helpers/auth.js";
 import { installIdentityMock } from "./helpers/identity.js";
 
@@ -54,23 +53,15 @@ async function waitForTempCleanup(): Promise<string[]> {
   return stagedFilesLeft();
 }
 
-beforeAll(async () => {
-  await connectTestDb();
-  await Promise.all([
-    ShopModel.createIndexes(),
-    CategoryModel.createIndexes(),
-    ProductModel.createIndexes(),
-    OutboxEventModel.createIndexes(),
-  ]);
-});
-
 beforeEach(async () => {
   destroySpy.mockClear();
-  await clearDb();
   identity = installIdentityMock();
   sellerToken = mintToken("SELLER", uuidv4());
   adminToken = mintToken("ADMIN", uuidv4());
-  await request.post("/api/v1/sellers/shop").set(bearer(sellerToken)).send({ name: "Image Shop" });
+  await request
+    .post("/api/v1/sellers/shop")
+    .set(bearer(sellerToken))
+    .send({ name: "Image Shop" });
   const cat = await request
     .post("/api/v1/admins/categories")
     .set(bearer(adminToken))
@@ -92,10 +83,6 @@ afterEach(() => {
   identity.restore();
 });
 
-afterAll(async () => {
-  await disconnectTestDb();
-});
-
 const fakeJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 
 describe("multer → Cloudinary → temp cleanup", () => {
@@ -103,8 +90,14 @@ describe("multer → Cloudinary → temp cleanup", () => {
     const res = await request
       .post(`/api/v1/sellers/products/${productId}/images`)
       .set(bearer(sellerToken))
-      .attach("images", fakeJpeg, { filename: "front.jpg", contentType: "image/jpeg" })
-      .attach("images", fakeJpeg, { filename: "back.jpg", contentType: "image/jpeg" });
+      .attach("images", fakeJpeg, {
+        filename: "front.jpg",
+        contentType: "image/jpeg",
+      })
+      .attach("images", fakeJpeg, {
+        filename: "back.jpg",
+        contentType: "image/jpeg",
+      });
 
     expect(res.status).toBe(200);
     expect(res.body.data.images).toHaveLength(2);
@@ -116,7 +109,10 @@ describe("multer → Cloudinary → temp cleanup", () => {
     const added = await request
       .post(`/api/v1/sellers/products/${productId}/images`)
       .set(bearer(sellerToken))
-      .attach("images", fakeJpeg, { filename: "front.jpg", contentType: "image/jpeg" });
+      .attach("images", fakeJpeg, {
+        filename: "front.jpg",
+        contentType: "image/jpeg",
+      });
     const url = added.body.data.images[0] as string;
 
     const removed = await request
@@ -132,7 +128,10 @@ describe("multer → Cloudinary → temp cleanup", () => {
     const res = await request
       .post(`/api/v1/sellers/products/${productId}/images`)
       .set(bearer(sellerToken))
-      .attach("images", Buffer.from("plain text"), { filename: "evil.txt", contentType: "text/plain" });
+      .attach("images", Buffer.from("plain text"), {
+        filename: "evil.txt",
+        contentType: "text/plain",
+      });
     expect(res.status).toBe(400);
     expect(await waitForTempCleanup()).toEqual([]);
   });
@@ -141,14 +140,20 @@ describe("multer → Cloudinary → temp cleanup", () => {
     const logo = await request
       .post("/api/v1/sellers/shop/logo")
       .set(bearer(sellerToken))
-      .attach("logo", fakeJpeg, { filename: "logo.jpg", contentType: "image/jpeg" });
+      .attach("logo", fakeJpeg, {
+        filename: "logo.jpg",
+        contentType: "image/jpeg",
+      });
     expect(logo.status).toBe(200);
     expect(logo.body.data.logo).toContain("cdn.test");
 
     const banner = await request
       .post("/api/v1/sellers/shop/banner")
       .set(bearer(sellerToken))
-      .attach("banner", fakeJpeg, { filename: "banner.jpg", contentType: "image/jpeg" });
+      .attach("banner", fakeJpeg, {
+        filename: "banner.jpg",
+        contentType: "image/jpeg",
+      });
     expect(banner.status).toBe(200);
     expect(banner.body.data.banner).toContain("cdn.test");
     expect(await waitForTempCleanup()).toEqual([]);
@@ -159,7 +164,10 @@ describe("multer → Cloudinary → temp cleanup", () => {
     const res = await request
       .post(`/api/v1/sellers/products/${productId}/images`)
       .set(bearer(other))
-      .attach("images", fakeJpeg, { filename: "x.jpg", contentType: "image/jpeg" });
+      .attach("images", fakeJpeg, {
+        filename: "x.jpg",
+        contentType: "image/jpeg",
+      });
     expect(res.status).toBe(404);
     expect(await waitForTempCleanup()).toEqual([]);
   });

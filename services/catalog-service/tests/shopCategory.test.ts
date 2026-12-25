@@ -1,12 +1,11 @@
 import crypto from "crypto";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import supertest from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { createApp } from "../src/app.js";
 import { ShopModel } from "../src/modules/shop/shop.model.js";
 import { CategoryModel } from "../src/modules/category/category.model.js";
 import { OutboxEventModel } from "../src/events/outboxEvent.model.js";
-import { connectTestDb, clearDb, disconnectTestDb } from "./helpers/testDb.js";
 import { bearer, mintToken } from "./helpers/auth.js";
 import { installIdentityMock } from "./helpers/identity.js";
 
@@ -20,15 +19,7 @@ let adminId: string;
 let adminToken: string;
 let identity: ReturnType<typeof installIdentityMock>;
 
-beforeAll(async () => {
-  await connectTestDb();
-  await ShopModel.createIndexes();
-  await CategoryModel.createIndexes();
-  await OutboxEventModel.createIndexes();
-});
-
 beforeEach(async () => {
-  await clearDb();
   sellerId = uuidv4();
   otherSellerId = uuidv4();
   sellerToken = mintToken("SELLER", sellerId);
@@ -39,10 +30,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   identity.restore();
-});
-
-afterAll(async () => {
-  await disconnectTestDb();
 });
 
 async function createPendingShop(name = "Acme Store") {
@@ -85,7 +72,9 @@ describe("shop moderation + visibility", () => {
 
   it("hides PENDING shops publicly; admin approval activates and records reviewer", async () => {
     const created = await createPendingShop("Hidden Pending");
-    expect((await request.get("/api/v1/shops/hidden-pending")).status).toBe(404);
+    expect((await request.get("/api/v1/shops/hidden-pending")).status).toBe(
+      404,
+    );
 
     const approved = await request
       .patch(`/api/v1/admins/shops/${created.id}/status`)
@@ -104,7 +93,10 @@ describe("shop moderation + visibility", () => {
   it("suffixes auto-generated slugs on collision but 409s supplied duplicates", async () => {
     await createActiveShop("Clash Shop");
     const other = mintToken("SELLER", otherSellerId);
-    const auto = await request.post("/api/v1/sellers/shop").set(bearer(other)).send({ name: "Clash Shop" });
+    const auto = await request
+      .post("/api/v1/sellers/shop")
+      .set(bearer(other))
+      .send({ name: "Clash Shop" });
     expect(auto.status).toBe(201);
     expect(auto.body.data.slug).toBe("clash-shop-2");
 
@@ -134,7 +126,9 @@ describe("shop moderation + visibility", () => {
       .send({ name: "Nope Shop" });
     expect(badRole.status).toBe(403);
 
-    const still = await request.get("/api/v1/sellers/shop").set(bearer(sellerToken));
+    const still = await request
+      .get("/api/v1/sellers/shop")
+      .set(bearer(sellerToken));
     expect(still.body.data.id).toBe(created.id);
     expect(still.body.data.status).toBe("PENDING");
   });
@@ -270,8 +264,14 @@ describe("shop moderation + visibility", () => {
   it("writes shop.created/update outbox rows in the same transaction", async () => {
     await createActiveShop();
     const events = await OutboxEventModel.find({}).sort({ createdAt: 1 });
-    expect(events.map((e) => e.eventType)).toEqual(["shop.created", "shop.updated"]);
-    expect(events[0]!.payload).toMatchObject({ shopId: expect.any(String), version: 1 });
+    expect(events.map((e) => e.eventType)).toEqual([
+      "shop.created",
+      "shop.updated",
+    ]);
+    expect(events[0]!.payload).toMatchObject({
+      shopId: expect.any(String),
+      version: 1,
+    });
   });
 
   it("rejects invalid bodies with Zod 400 (bad slug, unknown fields, unknown status)", async () => {
@@ -298,7 +298,10 @@ describe("shop moderation + visibility", () => {
   it("lists only ACTIVE shops publicly with cursor pagination", async () => {
     await createActiveShop("Alpha One");
     const t2 = mintToken("SELLER", uuidv4());
-    await request.post("/api/v1/sellers/shop").set(bearer(t2)).send({ name: "Beta Pending" });
+    await request
+      .post("/api/v1/sellers/shop")
+      .set(bearer(t2))
+      .send({ name: "Beta Pending" });
     const res = await request.get("/api/v1/shops?limit=1");
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(1);
@@ -336,7 +339,10 @@ describe("categories", () => {
   });
 
   it("rejects self-parenting and cycles, blocks deleting a category with children", async () => {
-    const a = await request.post("/api/v1/admins/categories").set(bearer(adminToken)).send({ name: "Cat A" });
+    const a = await request
+      .post("/api/v1/admins/categories")
+      .set(bearer(adminToken))
+      .send({ name: "Cat A" });
     const b = await request
       .post("/api/v1/admins/categories")
       .set(bearer(adminToken))

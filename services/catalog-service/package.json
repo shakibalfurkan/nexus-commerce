@@ -11,6 +11,11 @@
     "db:sync-indexes": "tsx ./src/scripts/syncIndexes.ts",
     "test": "vitest run"
   },
+  "config": {
+    "mongodbMemoryServer": {
+      "version": "8.0.40"
+    }
+  },
   "type": "module",
   "keywords": [],
   "author": "",

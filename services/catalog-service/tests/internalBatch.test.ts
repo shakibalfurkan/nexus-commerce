@@ -1,12 +1,11 @@
 import crypto from "crypto";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import supertest from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { createApp } from "../src/app.js";
 import { ShopModel } from "../src/modules/shop/shop.model.js";
 import { CategoryModel } from "../src/modules/category/category.model.js";
 import { ProductModel } from "../src/modules/product/product.model.js";
-import { connectTestDb, clearDb, disconnectTestDb } from "./helpers/testDb.js";
 import { bearer, mintToken } from "./helpers/auth.js";
 import { installIdentityMock } from "./helpers/identity.js";
 
@@ -23,7 +22,10 @@ let identity: ReturnType<typeof installIdentityMock>;
 
 function sign(body: unknown, timestamp = Date.now(), path = PATH) {
   const payload = `POST:${path}:${timestamp}:${JSON.stringify(body)}`;
-  const signature = crypto.createHmac("sha256", SECRET).update(payload).digest("hex");
+  const signature = crypto
+    .createHmac("sha256", SECRET)
+    .update(payload)
+    .digest("hex");
   return {
     "x-internal-signature": signature,
     "x-internal-timestamp": String(timestamp),
@@ -31,21 +33,14 @@ function sign(body: unknown, timestamp = Date.now(), path = PATH) {
   };
 }
 
-beforeAll(async () => {
-  await connectTestDb();
-  await Promise.all([
-    ShopModel.createIndexes(),
-    CategoryModel.createIndexes(),
-    ProductModel.createIndexes(),
-  ]);
-});
-
 beforeEach(async () => {
-  await clearDb();
   identity = installIdentityMock();
   sellerToken = mintToken("SELLER", uuidv4());
   adminToken = mintToken("ADMIN", uuidv4());
-  await request.post("/api/v1/sellers/shop").set(bearer(sellerToken)).send({ name: "Batch Shop" });
+  await request
+    .post("/api/v1/sellers/shop")
+    .set(bearer(sellerToken))
+    .send({ name: "Batch Shop" });
   const cat = await request
     .post("/api/v1/admins/categories")
     .set(bearer(adminToken))
@@ -79,17 +74,18 @@ afterEach(() => {
   identity.restore();
 });
 
-afterAll(async () => {
-  await disconnectTestDb();
-});
-
 describe("POST /internal/products/batch", () => {
   it("returns snapshots in request order incl. DRAFT status, dedupes, reports missing", async () => {
     const missing = "bbbbbbbbbbbbbbbbbbbbbbbb";
     const body = { productIds: [draftId, productId, draftId, missing] };
-    const res = await request.post(PATH).set(sign(body)).send(JSON.stringify(body));
+    const res = await request
+      .post(PATH)
+      .set(sign(body))
+      .send(JSON.stringify(body));
     expect(res.status).toBe(200);
-    expect(res.body.data.items.map((i: { productId: string }) => i.productId)).toEqual([draftId, productId]);
+    expect(
+      res.body.data.items.map((i: { productId: string }) => i.productId),
+    ).toEqual([draftId, productId]);
     expect(res.body.data.items[0].status).toBe("DRAFT");
     expect(res.body.data.items[1]).toMatchObject({
       priceAmountMinor: 777,
@@ -129,11 +125,17 @@ describe("POST /internal/products/batch", () => {
 
   it("rejects >100 ids and malformed ids (signed correctly, Zod fails)", async () => {
     const many = { productIds: Array.from({ length: 101 }, () => productId) };
-    const res = await request.post(PATH).set(sign(many)).send(JSON.stringify(many));
+    const res = await request
+      .post(PATH)
+      .set(sign(many))
+      .send(JSON.stringify(many));
     expect(res.status).toBe(400);
 
     const bad = { productIds: ["not-an-object-id"] };
-    const res2 = await request.post(PATH).set(sign(bad)).send(JSON.stringify(bad));
+    const res2 = await request
+      .post(PATH)
+      .set(sign(bad))
+      .send(JSON.stringify(bad));
     expect(res2.status).toBe(400);
   });
 });

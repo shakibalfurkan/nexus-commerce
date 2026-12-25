@@ -13,24 +13,30 @@ cp .env.example .env   # MONGODB_URI (replica-set URI), shared JWT/HMAC secrets
 pnpm db:sync-indexes   # create/update indexes (production: autoIndex is off)
 pnpm dev               # port 5001 (tsx; workspace packages export TS sources)
 pnpm build && pnpm start
-pnpm test              # vitest + replica-set Mongo + supertest
+pnpm test              # vitest + test/db.ts replica set (pinned 8.0.40) + supertest
 ```
 
-Tests need transactions, so they require a replica set: by default an
-in-memory single-node replSet (`mongodb-memory-server`); set
-`CATALOG_TEST_MONGODB_URI` to use an external one instead (e.g.
-`podman run -p 27099:27017 mongo:7 mongod --replSet rs0` + `rs.initiate(...)`
-— needed on hosts where the memory-server binary cannot load OpenSSL libs).
+Tests need transactions, so they require a replica set. `test/db.ts` is the
+single test-environment setup/teardown module: it starts a single-node
+in-memory replica set (MongoDB 8.0.40, matching the Atlas major/minor), exports
+only `testDbUri`, connects/disconnects Mongoose, creates indexes, clears
+collections between tests, and resets this service's Redis rate-limit keys so
+runs do not inherit request counts. Set `CATALOG_TEST_MONGODB_URI` to use an
+external replica set instead; the setup rejects a standalone server because
+catalog tests use transactions. For an external replica set, e.g.
+`podman run -p 27099:27017 mongo:8 mongod --replSet rs0` followed by
+`rs.initiate()`, use that URI via `CATALOG_TEST_MONGODB_URI` when the
+memory-server binary cannot run on the host.
 
 ## API (mounted at `/api/v1`, proxied by gateway under `/catalog-service`)
 
-| Surface | Routes |
-|---|---|
-| Public | `GET /shops`, `GET /shops/:slug`, `GET /categories`, `GET /products`, `GET /products/:slug`, `GET /products/:id/reviews` |
-| Sellers | `POST|GET /sellers/shop`, `PATCH /sellers/shop`, `PATCH /sellers/shop/settings`, `POST /sellers/shop/logo`, `POST /sellers/shop/banner`, `POST|GET /sellers/products`, `GET|PATCH /sellers/products/:id`, `POST|DELETE /sellers/products/:id/images` |
-| Customers | `PUT /customers/products/:productId/review`, `GET /customers/reviews/:productId` |
-| Admins | categories CRUD under `/admins/categories`; `GET /admins/shops`, `PATCH /admins/shops/:id/status`; `GET /admins/products`, `PATCH /admins/products/:id/status`; `GET /admins/reviews`, `PATCH /admins/reviews/:id/status` |
-| Internal | `POST /internal/products/batch` (HMAC) |
+| Surface   | Routes                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Public    | `GET /shops`, `GET /shops/:slug`, `GET /categories`, `GET /products`, `GET /products/:slug`, `GET /products/:id/reviews`                                                                                                  |
+| Sellers   | `POST                                                                                                                                                                                                                     | GET /sellers/shop`, `PATCH /sellers/shop`, `PATCH /sellers/shop/settings`, `POST /sellers/shop/logo`, `POST /sellers/shop/banner`, `POST | GET /sellers/products`, `GET | PATCH /sellers/products/:id`, `POST | DELETE /sellers/products/:id/images` |
+| Customers | `PUT /customers/products/:productId/review`, `GET /customers/reviews/:productId`                                                                                                                                          |
+| Admins    | categories CRUD under `/admins/categories`; `GET /admins/shops`, `PATCH /admins/shops/:id/status`; `GET /admins/products`, `PATCH /admins/products/:id/status`; `GET /admins/reviews`, `PATCH /admins/reviews/:id/status` |
+| Internal  | `POST /internal/products/batch` (HMAC)                                                                                                                                                                                    |
 
 `POST /internal/products/batch` snapshots include `shopStatus` and
 `shopAccountHidden` so callers can reject products from non-`ACTIVE` or
