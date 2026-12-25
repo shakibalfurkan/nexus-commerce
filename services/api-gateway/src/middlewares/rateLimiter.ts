@@ -1,4 +1,4 @@
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { RedisStore, type RedisReply } from "rate-limit-redis";
 import type { Request, Response, NextFunction } from "express";
 import { logger } from "../utils/logger.js";
@@ -8,11 +8,14 @@ import config from "../config/index.js";
 
 const onLimitReached = (
   req: Request,
-  _res: Response,
+  res: Response,
   next: NextFunction,
 ): void => {
+  // Rate-limit responses are auth/session responses too; keep them uncached
+  // even though the proxy has not added its usual no-store header yet.
+  res.setHeader("Cache-Control", "no-store");
   logger.warn("Rate limit exceeded", {
-    ip: req.ip,
+    ip: (req as Request & { clientIp?: string }).clientIp || "unknown",
     path: req.path,
     method: req.method,
     requestId: req.requestId || req.headers["x-request-id"],
@@ -30,6 +33,10 @@ export const globalLimiter = rateLimit({
   max: config.rate_limit_max,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) =>
+    ipKeyGenerator(
+      (req as Request & { clientIp?: string }).clientIp || "unknown",
+    ),
   handler: onLimitReached,
 
   store: new RedisStore({

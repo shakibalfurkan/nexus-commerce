@@ -15,6 +15,7 @@ import globalErrorHandler from "./middlewares/globalErrorHandler.js";
 import { corsMiddleware } from "./middlewares/cors.js";
 import { globalLimiter } from "./middlewares/rateLimiter.js";
 import { registerProxies } from "./middlewares/proxy.js";
+import { createResolveClientIp } from "./utils/clientIp.js";
 import { requestTimeout } from "./middlewares/requestTimeout.js";
 import { formatUptime } from "@nexus/shared-utils";
 import {
@@ -33,7 +34,7 @@ function createApp(): Application {
   const morganStream = createMorganStream(logger);
 
   const app: Application = express();
-  app.set("trust proxy", 1);
+  app.set("trust proxy", config.trust_proxy);
 
   // ─── Security
   setupSecurityMiddleware(app);
@@ -51,6 +52,14 @@ function createApp(): Application {
 
   // ─── Request ID
   app.use(requestIdMiddleware);
+
+  // ─── Canonical client IP (signed app/BFF header or trusted edge hop)
+  app.use(
+    createResolveClientIp({
+      hmac_secret: config.client_ip.hmac_secret,
+      max_skew_ms: config.client_ip.max_skew_ms,
+    }),
+  );
 
   // ─── Logging
   if (config.node_env === "production") {
