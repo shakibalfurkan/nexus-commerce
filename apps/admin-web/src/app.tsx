@@ -1,39 +1,125 @@
-import { Button } from "@nexus/ui/components/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@nexus/ui/components/card";
-import { Input } from "@nexus/ui/components/input";
-import { Route, Routes } from "react-router";
-import { env } from "../env";
+import { Navigate, Route, Routes } from "react-router";
+import {
+  RequireRole,
+  hasAllowedRole,
+  useAuthSession,
+} from "@nexus/auth-client";
+import { ADMIN_ROLES, USER_ROLES } from "@nexus/contracts";
+import { Alert } from "@nexus/ui/components/alert";
+import { buttonVariants } from "@nexus/ui/components/button";
+import { AuthCard, AuthShell, DashboardSkeleton } from "./auth/components/AuthLayout";
+import { AppProviders, useAuth } from "./auth/AppProviders";
+import { AdminLoginPage } from "./auth/pages/AdminLoginPage";
+import { AcceptInvitePage } from "./auth/pages/AcceptInvitePage";
+import { ForgotPasswordPage } from "./auth/pages/ForgotPasswordPage";
+import { ResetPasswordPage } from "./auth/pages/ResetPasswordPage";
+import { RestorePage } from "./auth/pages/RestorePage";
+import { VerifyEmailPage } from "./auth/pages/VerifyEmailPage";
+import { AdminDashboardPage } from "./pages/DashboardPage";
+import { InvitesPage } from "./pages/InvitesPage";
+import { Link } from "react-router";
 
-function Home() {
+function AdminDenied() {
   return (
-    <main className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-16">
-        <div className="space-y-3">
-          <p className="text-sm font-medium text-muted-foreground">{env.VITE_CLIENT_TYPE}</p>
-          <h1 className="text-4xl font-semibold tracking-tight">Nexus Admin</h1>
-          <p className="text-base leading-7 text-muted-foreground">
-            Setup-only surface. Features come later.
-          </p>
-        </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Shared UI check</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center gap-3">
-            <Input placeholder="Search" aria-label="Search" className="max-w-xs" />
-            <Button type="button">Browse</Button>
-          </CardContent>
-        </Card>
-      </div>
-    </main>
+    <AuthShell>
+      <AuthCard
+        title="Admin access required"
+        description="This account cannot access the admin dashboard."
+      >
+        <Alert variant="warning">
+          We signed this browser session out of the admin dashboard. Admin
+          accounts are created by invite only.
+        </Alert>
+        <Link to="/login" className={buttonVariants({ className: "w-full" })}>
+          Go to admin sign in
+        </Link>
+      </AuthCard>
+    </AuthShell>
   );
+}
+
+function AdminGuard({ children }: { children: React.ReactNode }) {
+  const { auth } = useAuth();
+  const status = useAuthSession(auth, (state) => state.status);
+
+  if (status === "loading") {
+    return <DashboardSkeleton />;
+  }
+
+  return (
+    <RequireRole
+      auth={auth}
+      allowedRoles={ADMIN_ROLES}
+      loadingFallback={<DashboardSkeleton />}
+      deniedFallback={() => <AdminDenied />}
+      errorFallback={(error, retry) => (
+        <AuthShell>
+          <AuthCard
+            title="We could not verify your session"
+            description="Check your connection and try again."
+          >
+            <Alert variant="destructive">{error.message}</Alert>
+            <button
+              type="button"
+              className={buttonVariants({ className: "w-full" })}
+              onClick={retry}
+            >
+              Try again
+            </button>
+          </AuthCard>
+        </AuthShell>
+      )}
+    >
+      {children}
+    </RequireRole>
+  );
+}
+
+function AdminVerifyRoute() {
+  const { auth } = useAuth();
+  const user = useAuthSession(auth, (state) => state.user);
+  if (!user) return <Navigate to="/login" replace />;
+  if (!hasAllowedRole(user.role, [USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN])) {
+    return <Navigate to="/" replace />;
+  }
+  return <VerifyEmailPage />;
 }
 
 export function App() {
   return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-    </Routes>
+    <AppProviders>
+      <Routes>
+        <Route path="/login" element={<AdminLoginPage />} />
+        <Route path="/accept-invite" element={<AcceptInvitePage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/restore" element={<RestorePage />} />
+        <Route
+          path="/verify-email"
+          element={
+            <AdminGuard>
+              <AdminVerifyRoute />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/invites"
+          element={
+            <AdminGuard>
+              <InvitesPage />
+            </AdminGuard>
+          }
+        />
+        <Route
+          path="/"
+          element={
+            <AdminGuard>
+              <AdminDashboardPage />
+            </AdminGuard>
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AppProviders>
   );
 }
