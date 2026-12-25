@@ -22,7 +22,7 @@ describe("createRequireTrustedOrigin", () => {
       run({
         method: "GET",
         headers: { origin: "https://evil.test" },
-        cookies: { accessToken: "token" },
+        cookies: { seller_access: "token" },
       })(),
     ).toBeUndefined();
   });
@@ -38,7 +38,7 @@ describe("createRequireTrustedOrigin", () => {
       run({
         method: "PATCH",
         headers: { origin: "https://evil.test" },
-        cookies: { refreshToken: "token" },
+        cookies: { seller_refresh: "token" },
       }),
     ).toThrow(ForbiddenError);
 
@@ -46,7 +46,7 @@ describe("createRequireTrustedOrigin", () => {
       run({
         method: "DELETE",
         headers: {},
-        cookies: { accessToken: "token" },
+        cookies: { seller_access: "token" },
       }),
     ).toThrow(ForbiddenError);
   });
@@ -56,8 +56,36 @@ describe("createRequireTrustedOrigin", () => {
       run({
         method: "POST",
         headers: { origin: "https://app.nexus.test" },
-        cookies: { accessToken: "token" },
+        cookies: { seller_access: "token" },
       })(),
     ).toBeUndefined();
+  });
+
+  it("rejects cookie-authenticated unsafe requests marked cross-site", () => {
+    expect(() =>
+      run({
+        method: "POST",
+        headers: {
+          origin: "https://app.nexus.test",
+          "sec-fetch-site": "cross-site",
+        },
+        cookies: { seller_refresh: "token" },
+      }),
+    ).toThrow(ForbiddenError);
+  });
+
+  it("allows same-origin and same-site fetch metadata", () => {
+    for (const value of ["same-origin", "same-site", "none"]) {
+      expect(
+        run({
+          method: "POST",
+          headers: {
+            origin: "https://app.nexus.test",
+            "sec-fetch-site": value,
+          },
+          cookies: { seller_refresh: "token" },
+        })(),
+      ).toBeUndefined();
+    }
   });
 });

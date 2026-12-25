@@ -48,13 +48,45 @@ describe("createAuthMiddleware", () => {
     });
   });
 
-  it("reads the accessToken cookie", async () => {
+  it("reads surface-scoped access cookies", async () => {
     const req = {
       headers: {},
-      cookies: { accessToken: sign({ activeRole: "CUSTOMER" }) },
+      cookies: {
+        customer_access: sign({
+          activeRole: "CUSTOMER",
+          surface: "customer-web",
+        }),
+      },
     };
     await run(authenticate, req);
     expect(req).toMatchObject({ user: { role: "CUSTOMER" } });
+
+    const sellerReq = {
+      headers: {},
+      cookies: {
+        seller_access: sign({
+          activeRole: "SELLER",
+          surface: "seller-web",
+        }),
+      },
+    };
+    await run(authenticate, sellerReq);
+    expect(sellerReq).toMatchObject({ user: { role: "SELLER" } });
+  });
+
+  it("rejects a cookie whose token belongs to another surface", async () => {
+    const req = {
+      headers: {},
+      cookies: {
+        admin_access: sign({
+          activeRole: "ADMIN",
+          surface: "seller-web",
+        }),
+      },
+    };
+    await expect(run(authenticate, req)).rejects.toMatchObject({
+      statusCode: 401,
+    });
   });
 
   it("rejects a token without an active role", async () => {

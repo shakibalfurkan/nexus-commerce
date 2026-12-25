@@ -17,6 +17,17 @@ type TRequestWithCookies = Request & {
   cookies?: Record<string, string>;
 };
 
+/**
+ * Per-surface access cookies. The token's `surface` claim must match the
+ * cookie name it arrived in so a session minted for one surface can never
+ * authenticate another.
+ */
+const SURFACE_ACCESS_COOKIES = [
+  { name: "customer_access", surface: "customer-web" },
+  { name: "seller_access", surface: "seller-web" },
+  { name: "admin_access", surface: "admin-web" },
+] as const;
+
 export interface IAuthMiddleware {
   authenticate: RequestHandler;
   requireRole: (...allowedRoles: UserRole[]) => RequestHandler;
@@ -36,8 +47,12 @@ export function createAuthMiddleware(
     _res: Response,
     next: NextFunction,
   ): void => {
+    const cookies = (req as TRequestWithCookies).cookies;
+    const cookieEntry = SURFACE_ACCESS_COOKIES.find(
+      (entry) => Boolean(cookies?.[entry.name]),
+    );
     const token =
-      (req as TRequestWithCookies).cookies?.accessToken ||
+      (cookieEntry ? cookies?.[cookieEntry.name] : undefined) ||
       req.headers.authorization?.split(" ")[1];
 
     if (!token) {
@@ -52,6 +67,10 @@ export function createAuthMiddleware(
     );
 
     if (!decoded.activeRole) {
+      throw new UnauthorizedError("Invalid access token");
+    }
+
+    if (cookieEntry && decoded.surface !== cookieEntry.surface) {
       throw new UnauthorizedError("Invalid access token");
     }
 

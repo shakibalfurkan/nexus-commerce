@@ -14,9 +14,18 @@ type TRequestWithAuthCookies = Request & {
   cookies?: Record<string, string | undefined>;
 };
 
+const AUTH_COOKIE_NAMES = [
+  "customer_access",
+  "customer_refresh",
+  "seller_access",
+  "seller_refresh",
+  "admin_access",
+  "admin_refresh",
+] as const;
+
 const sendsAuthCookie = (req: Request): boolean => {
   const cookies = (req as TRequestWithAuthCookies).cookies;
-  return Boolean(cookies?.accessToken || cookies?.refreshToken);
+  return AUTH_COOKIE_NAMES.some((name) => Boolean(cookies?.[name]));
 };
 
 /**
@@ -46,6 +55,16 @@ export function createRequireTrustedOrigin(
       typeof origin !== "string" ||
       !trustedOrigins.has(normalizeOrigin(origin))
     ) {
+      throw new ForbiddenError("Request origin is not allowed");
+    }
+
+    // Second browser signal: a cross-site fetch must never be treated as a
+    // trusted-origin mutation, even if a proxy forwards a misleading Origin.
+    const secFetchSite = req.headers["sec-fetch-site"];
+    const fetchSite = Array.isArray(secFetchSite)
+      ? secFetchSite[0]
+      : secFetchSite;
+    if (typeof fetchSite === "string" && fetchSite.toLowerCase() === "cross-site") {
       throw new ForbiddenError("Request origin is not allowed");
     }
 

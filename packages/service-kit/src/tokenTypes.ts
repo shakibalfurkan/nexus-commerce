@@ -14,6 +14,8 @@ export interface ITokenPayload {
   activeRole?: UserRole;
   familyId?: string;
   tokenType?: TTokenType;
+  /** App surface that minted the session, e.g. `seller-web`. */
+  surface?: string;
 }
 
 export interface IDecodedToken extends ITokenPayload, JwtPayload {

@@ -18,6 +18,7 @@ function token(overrides: Record<string, unknown> = {}, expiresIn = "5m") {
       email: "customer@example.com",
       role: ["CUSTOMER"],
       activeRole: "CUSTOMER",
+      surface: "customer-web",
       tokenType: "access",
       ...overrides,
     },
@@ -40,7 +41,7 @@ const res = {} as Response;
 describe("order-service auth middleware", () => {
   it("authenticates a cookie or Bearer access token and exposes the active role", () => {
     const next = vi.fn();
-    const cookieReq = fakeReq({ cookies: { accessToken: token() } });
+    const cookieReq = fakeReq({ cookies: { customer_access: token() } });
     authenticate(cookieReq, res, next);
     expect(next).toHaveBeenCalledOnce();
     expect(cookieReq.user).toEqual({
@@ -50,7 +51,12 @@ describe("order-service auth middleware", () => {
     });
 
     const bearerReq = fakeReq({
-      headers: { authorization: `Bearer ${token({ activeRole: "SELLER" })}` },
+      headers: {
+        authorization: `Bearer ${token({
+          activeRole: "SELLER",
+          surface: "seller-web",
+        })}`,
+      },
     });
     authenticate(bearerReq, res, vi.fn());
     expect(bearerReq.user?.role).toBe("SELLER");
@@ -62,7 +68,9 @@ describe("order-service auth middleware", () => {
     );
     expect(() =>
       authenticate(
-        fakeReq({ cookies: { accessToken: token({ tokenType: "refresh" }) } }),
+        fakeReq({
+          cookies: { customer_access: token({ tokenType: "refresh" }) },
+        }),
         res,
         vi.fn(),
       ),
@@ -71,7 +79,7 @@ describe("order-service auth middleware", () => {
       authenticate(
         fakeReq({
           cookies: {
-            accessToken: token({}, "-1s"),
+            customer_access: token({}, "-1s"),
           },
         }),
         res,
