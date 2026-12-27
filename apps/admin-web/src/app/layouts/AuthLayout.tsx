@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AuthFormSkeleton } from "@/features/auth/components/AuthCard";
+import { AuthFormSkeleton } from "@nexus/web-shared/components/AuthCard";
 
 export function AuthLayout({ children }: { children: ReactNode }) {
   return (

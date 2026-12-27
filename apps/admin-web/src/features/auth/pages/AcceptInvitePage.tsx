@@ -16,12 +16,12 @@ import { Skeleton } from "@nexus/ui/components/skeleton";
 import { queryClient } from "@/lib/queryClient";
 import { authClient } from "../authClient";
 import type { AcceptInviteSearch } from "../schemas";
-import { AuthCard } from "../components/AuthCard";
+import { AuthCard } from "@nexus/web-shared/components/AuthCard";
 import {
   AppTextField,
   FormErrorAlert,
   SubmitButton,
-} from "../components/FormControls";
+} from "@nexus/web-shared/components/FormControls";
 
 type GoneReason = "INVITE_EXPIRED" | "INVITE_CONSUMED" | "INVITE_INVALID";
 

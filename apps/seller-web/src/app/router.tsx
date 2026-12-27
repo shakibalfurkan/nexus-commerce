@@ -2,7 +2,7 @@ import { createRouter } from "@tanstack/react-router";
 import { routeTree } from "@/routeTree.gen";
 import { queryClient } from "@/lib/queryClient";
 import { NotFound } from "@/components/feedback/NotFound";
-import { PageLoader } from "@/components/feedback/PageLoader";
+import { PageLoader } from "@nexus/web-shared/components/PageLoader";
 import { RouteError } from "@/components/feedback/RouteError";
 
 export const router = createRouter({

@@ -40,6 +40,9 @@ importers:
       '@nexus/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@nexus/web-shared':
+        specifier: workspace:*
+        version: link:../../packages/web-shared
       '@tanstack/react-query':
         specifier: ^5.108.9
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
@@ -201,6 +204,9 @@ importers:
       '@nexus/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@nexus/web-shared':
+        specifier: workspace:*
+        version: link:../../packages/web-shared
       '@tanstack/react-query':
         specifier: ^5.108.9
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
@@ -616,6 +622,43 @@ importers:
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
+  packages/web-shared:
+    dependencies:
+      '@nexus/auth-client':
+        specifier: workspace:*
+        version: link:../auth-client
+      '@nexus/ui':
+        specifier: workspace:*
+        version: link:../ui
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-hook-form:
+        specifier: ^7.94.0
+        version: 7.94.0(@types/react@19.3.4)(react@19.3.1)
+    devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.7.0)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

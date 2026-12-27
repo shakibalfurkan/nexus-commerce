@@ -21,8 +21,14 @@ import { queryClient } from "@/lib/queryClient";
 import { authClient } from "../authClient";
 import { CURRENT_USER_QUERY_KEY } from "../useCurrentUser";
 import type { LoginSearch } from "../schemas";
-import { AuthCard, AuthFormSkeleton } from "../components/AuthCard";
-import { AppTextField, SubmitButton } from "../components/FormControls";
+import {
+  AuthCard,
+  AuthFormSkeleton,
+} from "@nexus/web-shared/components/AuthCard";
+import {
+  AppTextField,
+  SubmitButton,
+} from "@nexus/web-shared/components/FormControls";
 
 interface LoginErrorState {
   message: string;

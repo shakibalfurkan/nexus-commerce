@@ -12,12 +12,12 @@ import { queryClient } from "@/lib/queryClient";
 import { authClient } from "../authClient";
 import { CURRENT_USER_QUERY_KEY } from "../useCurrentUser";
 import type { VerifyEmailSearch } from "../schemas";
-import { AuthCard } from "../components/AuthCard";
+import { AuthCard } from "@nexus/web-shared/components/AuthCard";
 import {
   AppTextField,
   FormErrorAlert,
   SubmitButton,
-} from "../components/FormControls";
+} from "@nexus/web-shared/components/FormControls";
 
 export function VerifyEmailPage({ search }: { search: VerifyEmailSearch }) {
   const navigate = useNavigate();

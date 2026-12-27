@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Alert } from "@nexus/ui/components/alert";
 import { buttonVariants } from "@nexus/ui/components/button";
-import { AuthCard } from "./AuthCard";
+import { AuthCard } from "@nexus/web-shared/components/AuthCard";
 
 export function AdminDenied() {
   return (

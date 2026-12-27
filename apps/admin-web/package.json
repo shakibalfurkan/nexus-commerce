@@ -17,6 +17,7 @@
     "@nexus/auth-client": "workspace:^",
     "@nexus/contracts": "workspace:^",
     "@nexus/ui": "workspace:*",
+    "@nexus/web-shared": "workspace:*",
     "@tanstack/react-query": "^5.108.9",
     "@tanstack/react-router": "^1.172.1",
     "axios": "^1.13.2",

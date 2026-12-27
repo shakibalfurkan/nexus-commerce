@@ -9,13 +9,16 @@ import { isAuthApiError, useAuthSession } from "@nexus/auth-client";
 import { queryClient } from "@/lib/queryClient";
 import { authClient } from "../authClient";
 import { CURRENT_USER_QUERY_KEY } from "../useCurrentUser";
-import { AuthCard, AuthFormSkeleton } from "../components/AuthCard";
+import {
+  AuthCard,
+  AuthFormSkeleton,
+} from "@nexus/web-shared/components/AuthCard";
 import {
   AppCheckboxField,
   AppTextField,
   FormErrorAlert,
   SubmitButton,
-} from "../components/FormControls";
+} from "@nexus/web-shared/components/FormControls";
 
 export function RegisterPage() {
   const navigate = useNavigate();

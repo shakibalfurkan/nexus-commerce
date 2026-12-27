@@ -7,10 +7,10 @@ import {
 } from "@tanstack/react-router";
 import { ADMIN_ROLES } from "@nexus/contracts";
 import { AuthLayout } from "@/app/layouts/AuthLayout";
-import { PageLoader } from "@/components/feedback/PageLoader";
+import { PageLoader } from "@nexus/web-shared/components/PageLoader";
 import { authClient } from "@/features/auth/authClient";
 import { decideRoleGuard, useRoleGuard } from "@/features/auth/guards";
-import { SessionErrorCard } from "@/features/auth/components/SessionErrorCard";
+import { SessionErrorCard } from "@nexus/web-shared/components/SessionErrorCard";
 import { AdminDenied } from "@/features/auth/components/AdminDenied";
 
 export const Route = createFileRoute("/_dashboard")({

@@ -12,12 +12,12 @@ import { isAuthApiError } from "@nexus/auth-client";
 import { Alert } from "@nexus/ui/components/alert";
 import { Button } from "@nexus/ui/components/button";
 import { authClient } from "../authClient";
-import { AuthCard } from "../components/AuthCard";
+import { AuthCard } from "@nexus/web-shared/components/AuthCard";
 import {
   AppTextField,
   FormErrorAlert,
   SubmitButton,
-} from "../components/FormControls";
+} from "@nexus/web-shared/components/FormControls";
 
 export function ForgotPasswordPage() {
   const [serverError, setServerError] = useState<string | null>(null);

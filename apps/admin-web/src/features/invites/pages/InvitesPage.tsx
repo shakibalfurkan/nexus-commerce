@@ -19,12 +19,12 @@ import { Badge } from "@nexus/ui/components/badge";
 import { buttonVariants } from "@nexus/ui/components/button";
 import { USER_ROLES } from "@nexus/contracts";
 import { authClient } from "../../auth/authClient";
-import { AuthCard } from "../../auth/components/AuthCard";
+import { AuthCard } from "@nexus/web-shared/components/AuthCard";
 import {
   AppTextField,
   FormErrorAlert,
   SubmitButton,
-} from "../../auth/components/FormControls";
+} from "@nexus/web-shared/components/FormControls";
 
 export function InvitesPage() {
   const user = useAuthSession(authClient, (state) => state.user);

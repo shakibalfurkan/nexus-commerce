@@ -14,12 +14,12 @@ import { buttonVariants } from "@nexus/ui/components/button";
 import { queryClient } from "@/lib/queryClient";
 import { authClient } from "../authClient";
 import type { ResetPasswordSearch } from "../schemas";
-import { AuthCard } from "../components/AuthCard";
+import { AuthCard } from "@nexus/web-shared/components/AuthCard";
 import {
   AppTextField,
   FormErrorAlert,
   SubmitButton,
-} from "../components/FormControls";
+} from "@nexus/web-shared/components/FormControls";
 
 export function ResetPasswordPage({ search }: { search: ResetPasswordSearch }) {
   const navigate = useNavigate();

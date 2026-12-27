@@ -2,7 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { authClient } from "@/features/auth/authClient";
 import { decideGuestGuard } from "@/features/auth/guards";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
-import { AuthFormSkeleton } from "@/features/auth/components/AuthCard";
+import { AuthFormSkeleton } from "@nexus/web-shared/components/AuthCard";
 import { loginSearchSchema } from "@/features/auth/schemas";
 
 export const Route = createFileRoute("/_auth/login")({
