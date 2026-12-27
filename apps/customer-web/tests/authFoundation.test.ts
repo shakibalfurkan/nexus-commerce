@@ -7,7 +7,7 @@ import {
   isAccessTokenNearExpiry,
   isAccessTokenUsable,
   tokenCookieOptions,
-} from "../lib/sessionTokens";
+} from "../src/lib/server/sessionTokens";
 import {
   isPublicAuthPath,
   loginPathFor,
@@ -16,22 +16,22 @@ import {
   shouldAttemptRefresh,
   shouldMarkMiddlewareNoStore,
   unauthenticatedResponseKind,
-} from "../lib/refreshPolicy";
+} from "../src/lib/server/refreshPolicy";
 import {
   assertSameOriginRequest,
   hasCrossSiteFetch,
   isSameOriginRequest,
-} from "../lib/sameOrigin";
+} from "../src/lib/server/sameOrigin";
 import {
   firstSearchParam,
   hasSearchFlag,
-} from "../lib/searchParams";
+} from "../src/lib/searchParams";
 import {
   normalizeClientIp,
   resolveRequestClientIp,
   signClientIpHeaders,
   signedClientIpHeadersFromHeaders,
-} from "../lib/clientIpCore";
+} from "../src/lib/server/clientIpCore";
 import { safeNextPath } from "@nexus/contracts";
 
 function fakeJwt(expSeconds: number): string {
