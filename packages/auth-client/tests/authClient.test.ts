@@ -1,19 +1,12 @@
 import { describe, expect, it } from "vitest";
-import {
-  API_PATHS,
-  CLIENT_TYPES,
-  USER_ROLES,
-} from "@nexus/contracts";
-import {
-  normalizeAxiosError,
-  shouldSkipRefresh,
-} from "../src/index";
+import { API_PATHS, CLIENT_TYPES, USER_ROLES } from "@nexus/contracts";
+import { normalizeAxiosError, shouldSkipRefresh } from "../src/index";
 import {
   signClientIpHeaders,
   normalizeClientIp,
   resolvePlatformClientIp,
 } from "../src/server/gatewayProxy";
-import { hasAllowedRole } from "../src/RequireRole";
+import { hasAllowedRole } from "../src/session";
 
 describe("refresh policy", () => {
   it("skips refresh for public auth and session endpoints", () => {
@@ -38,10 +31,10 @@ describe("refresh policy", () => {
 describe("role helpers", () => {
   it("treats SUPER_ADMIN as an allowed admin role", () => {
     expect(
-      hasAllowedRole([USER_ROLES.SUPER_ADMIN], [
-        USER_ROLES.ADMIN,
-        USER_ROLES.SUPER_ADMIN,
-      ]),
+      hasAllowedRole(
+        [USER_ROLES.SUPER_ADMIN],
+        [USER_ROLES.ADMIN, USER_ROLES.SUPER_ADMIN],
+      ),
     ).toBe(true);
     expect(hasAllowedRole([USER_ROLES.CUSTOMER], [USER_ROLES.SELLER])).toBe(
       false,
@@ -78,7 +71,11 @@ describe("client IP forwarding", () => {
   });
 
   it("signs a stable HMAC message", () => {
-    const headers = signClientIpHeaders("203.0.113.9", "secret", 1_800_000_000_000);
+    const headers = signClientIpHeaders(
+      "203.0.113.9",
+      "secret",
+      1_800_000_000_000,
+    );
     expect(headers["x-nexus-client-ip"]).toBe("203.0.113.9");
     expect(headers["x-nexus-client-ip-timestamp"]).toBe("1800000000000");
     expect(headers["x-nexus-client-ip-signature"]).toMatch(/^[0-9a-f]{64}$/);
