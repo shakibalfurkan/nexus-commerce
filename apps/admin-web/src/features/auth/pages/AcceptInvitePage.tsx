@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -13,17 +13,23 @@ import { isAuthApiError } from "@nexus/auth-client";
 import { Alert } from "@nexus/ui/components/alert";
 import { buttonVariants } from "@nexus/ui/components/button";
 import { Skeleton } from "@nexus/ui/components/skeleton";
-import { AuthCard, AuthShell } from "../components/AuthLayout";
+import { queryClient } from "@/lib/queryClient";
+import { authClient } from "../authClient";
+import type { AcceptInviteSearch } from "../schemas";
+import { AuthCard } from "../components/AuthCard";
 import {
   AppTextField,
   FormErrorAlert,
   SubmitButton,
 } from "../components/FormControls";
-import { useAuth } from "../AppProviders";
 
 type GoneReason = "INVITE_EXPIRED" | "INVITE_CONSUMED" | "INVITE_INVALID";
 
-function InvalidInviteCard({ kind }: { kind: "missing" | "invalid" | "consumed" | GoneReason }) {
+function InvalidInviteCard({
+  kind,
+}: {
+  kind: "missing" | "invalid" | "consumed" | GoneReason;
+}) {
   const consumed = kind === "consumed" || kind === "INVITE_CONSUMED";
   const expired = kind === "INVITE_EXPIRED";
   const title = consumed
@@ -64,17 +70,15 @@ function InvalidInviteCard({ kind }: { kind: "missing" | "invalid" | "consumed" 
   );
 }
 
-export function AcceptInvitePage() {
-  const { auth, queryClient } = useAuth();
+export function AcceptInvitePage({ search }: { search: AcceptInviteSearch }) {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const token = searchParams.get("token")?.trim() ?? "";
+  const token = search.token?.trim() ?? "";
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const [goneReason, setGoneReason] = useState<GoneReason | null>(null);
 
   const validation = useQuery({
     queryKey: ["admin", "invite", token],
-    queryFn: () => auth.validateInvite(token),
+    queryFn: () => authClient.validateInvite(token),
     enabled: token.length > 0,
     retry: false,
     staleTime: 0,
@@ -93,11 +97,17 @@ export function AcceptInvitePage() {
 
   const acceptMutation = useMutation({
     mutationFn: (values: AdminInviteAcceptInput) =>
-      auth.acceptInvite(token, values),
+      authClient.acceptInvite(token, values),
     onSuccess: (accepted) => {
       queryClient.clear();
-      toast.success(`Admin account created for ${accepted.email}. Please sign in.`);
-      navigate("/login?invited=success", { replace: true });
+      toast.success(
+        `Admin account created for ${accepted.email}. Please sign in.`,
+      );
+      navigate({
+        to: "/login",
+        search: { invited: "success" },
+        replace: true,
+      });
     },
     onError: (error) => {
       if (!isAuthApiError(error)) {
@@ -146,46 +156,36 @@ export function AcceptInvitePage() {
   });
 
   if (!token) {
-    return (
-      <AuthShell>
-        <InvalidInviteCard kind="missing" />
-      </AuthShell>
-    );
+    return <InvalidInviteCard kind="missing" />;
   }
 
   if (goneReason) {
-    return (
-      <AuthShell>
-        <InvalidInviteCard kind={goneReason} />
-      </AuthShell>
-    );
+    return <InvalidInviteCard kind={goneReason} />;
   }
 
   if (validation.isPending) {
     return (
-      <AuthShell>
-        <AuthCard
-          title="Validating your invite"
-          description="Checking your admin invite link."
-        >
-          <div className="space-y-4">
-            <Skeleton className="h-12 w-full" />
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-16" />
-              <Skeleton className="h-8 w-full" />
-            </div>
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-8 w-full" />
-            </div>
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-32" />
-              <Skeleton className="h-8 w-full" />
-            </div>
-            <Skeleton className="h-9 w-full" />
+      <AuthCard
+        title="Validating your invite"
+        description="Checking your admin invite link."
+      >
+        <div className="space-y-4">
+          <Skeleton className="h-12 w-full" />
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-16" />
+            <Skeleton className="h-8 w-full" />
           </div>
-        </AuthCard>
-      </AuthShell>
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-8 w-full" />
+          </div>
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-8 w-full" />
+          </div>
+          <Skeleton className="h-9 w-full" />
+        </div>
+      </AuthCard>
     );
   }
 
@@ -194,58 +194,9 @@ export function AcceptInvitePage() {
       ? validation.error.message
       : "We could not validate this invite right now.";
     return (
-      <AuthShell>
-        <AuthCard
-          title="Could not validate invite"
-          description="Check your connection and try again."
-          footer={
-            <Link
-              to="/login"
-              className="underline-offset-4 hover:text-foreground hover:underline"
-            >
-              Back to admin sign in
-            </Link>
-          }
-        >
-          <Alert variant="destructive">{message}</Alert>
-          <button
-            type="button"
-            className={buttonVariants({ className: "w-full" })}
-            onClick={() => void validation.refetch()}
-          >
-            Try again
-          </button>
-        </AuthCard>
-      </AuthShell>
-    );
-  }
-
-  if (validation.data && !validation.data.valid) {
-    return (
-      <AuthShell>
-        <InvalidInviteCard
-          kind={validation.data.status === "CONSUMED" ? "consumed" : "invalid"}
-        />
-      </AuthShell>
-    );
-  }
-
-  const invite = validation.data;
-  if (!invite || !invite.valid) {
-    return (
-      <AuthShell>
-        <InvalidInviteCard kind="invalid" />
-      </AuthShell>
-    );
-  }
-
-  const expiresAt = new Date(invite.expiresAt).toLocaleString();
-
-  return (
-    <AuthShell>
       <AuthCard
-        title="Accept admin invite"
-        description="Set up your Nexus admin account. You will sign in with your password afterwards."
+        title="Could not validate invite"
+        description="Check your connection and try again."
         footer={
           <Link
             to="/login"
@@ -255,51 +206,90 @@ export function AcceptInvitePage() {
           </Link>
         }
       >
-        <Alert variant="default">
-          Invite for <span className="font-medium">{invite.email}</span>. Expires{" "}
-          {expiresAt}.
-        </Alert>
-        <FormErrorAlert message={acceptError} />
-        <form
-          className="space-y-4"
-          noValidate
-          onSubmit={handleSubmit((values) => {
-            setAcceptError(null);
-            acceptMutation.mutate(values);
-          })}
+        <Alert variant="destructive">{message}</Alert>
+        <button
+          type="button"
+          className={buttonVariants({ className: "w-full" })}
+          onClick={() => void validation.refetch()}
         >
-          <AppTextField
-            id="admin-invite-name"
-            label="Name"
-            autoComplete="name"
-            placeholder="Your full name"
-            error={errors.name?.message}
-            registration={register("name")}
-          />
-          <AppTextField
-            id="admin-invite-password"
-            label="Password"
-            type="password"
-            autoComplete="new-password"
-            description="At least 8 characters with upper, lower, number and symbol."
-            error={errors.password?.message}
-            registration={register("password")}
-          />
-          <AppTextField
-            id="admin-invite-confirm-password"
-            label="Confirm password"
-            type="password"
-            autoComplete="new-password"
-            error={errors.confirmPassword?.message}
-            registration={register("confirmPassword")}
-          />
-          <SubmitButton
-            pending={acceptMutation.isPending}
-            label="Create admin account"
-            pendingLabel="Creating admin account…"
-          />
-        </form>
+          Try again
+        </button>
       </AuthCard>
-    </AuthShell>
+    );
+  }
+
+  if (validation.data && !validation.data.valid) {
+    return (
+      <InvalidInviteCard
+        kind={validation.data.status === "CONSUMED" ? "consumed" : "invalid"}
+      />
+    );
+  }
+
+  const invite = validation.data;
+  if (!invite || !invite.valid) {
+    return <InvalidInviteCard kind="invalid" />;
+  }
+
+  const expiresAt = new Date(invite.expiresAt).toLocaleString();
+
+  return (
+    <AuthCard
+      title="Accept admin invite"
+      description="Set up your Nexus admin account. You will sign in with your password afterwards."
+      footer={
+        <Link
+          to="/login"
+          className="underline-offset-4 hover:text-foreground hover:underline"
+        >
+          Back to admin sign in
+        </Link>
+      }
+    >
+      <Alert variant="default">
+        Invite for <span className="font-medium">{invite.email}</span>. Expires{" "}
+        {expiresAt}.
+      </Alert>
+      <FormErrorAlert message={acceptError} />
+      <form
+        className="space-y-4"
+        noValidate
+        onSubmit={handleSubmit((values) => {
+          setAcceptError(null);
+          acceptMutation.mutate(values);
+        })}
+      >
+        <AppTextField
+          id="admin-invite-name"
+          label="Name"
+          autoComplete="name"
+          placeholder="Your full name"
+          error={errors.name?.message}
+          registration={register("name")}
+        />
+        <AppTextField
+          id="admin-invite-password"
+          label="Password"
+          type="password"
+          autoComplete="new-password"
+          description="At least 8 characters with upper, lower, number and symbol."
+          error={errors.password?.message}
+          registration={register("password")}
+        />
+        <AppTextField
+          id="admin-invite-confirm-password"
+          label="Confirm password"
+          type="password"
+          autoComplete="new-password"
+          error={errors.confirmPassword?.message}
+          registration={register("confirmPassword")}
+        />
+        <SubmitButton
+          pending={acceptMutation.isPending}
+          label="Create admin account"
+          pendingLabel="Creating admin account…"
+        />
+      </form>
+    </AuthCard>
   );
 }

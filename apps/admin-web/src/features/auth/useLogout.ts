@@ -1,19 +1,23 @@
-import { useNavigate } from "react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { isAuthApiError } from "@nexus/auth-client";
-import { useAuth } from "./AppProviders";
+import { queryClient } from "@/lib/queryClient";
+import { authClient } from "./authClient";
 
 export function useLogout() {
-  const { auth, queryClient } = useAuth();
   const navigate = useNavigate();
 
   return useMutation({
-    mutationFn: () => auth.logout(),
+    mutationFn: () => authClient.logout(),
     onSuccess: () => {
       queryClient.clear();
       toast.success("Signed out.");
-      navigate("/login?logout=success", { replace: true });
+      navigate({
+        to: "/login",
+        search: { logout: "success" },
+        replace: true,
+      });
     },
     onError: (error) => {
       toast.error(

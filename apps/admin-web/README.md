@@ -1,6 +1,6 @@
 # apps/admin-web — admin-web
 
-Vite + React + React Router SPA. Dev port `5174`, origin `http://admin.localhost:5174`.
+Vite + React + TanStack Router SPA. Dev port `5174`, origin `http://admin.localhost:5174`.
 
 - Separate origin and bundle from seller-web; admin sessions use
   `admin_access`/`admin_refresh` cookies and never collide with seller's

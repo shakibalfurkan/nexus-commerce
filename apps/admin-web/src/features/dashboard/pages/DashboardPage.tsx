@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link } from "@tanstack/react-router";
 import { USER_ROLES } from "@nexus/contracts";
 import { useAuthSession } from "@nexus/auth-client";
 import { Alert } from "@nexus/ui/components/alert";
@@ -11,12 +11,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@nexus/ui/components/card";
-import { useAuth, useCurrentUser } from "../auth/AppProviders";
-import { useLogout } from "../auth/useLogout";
+import { authClient } from "../../auth/authClient";
+import { useCurrentUser } from "../../auth/useCurrentUser";
+import { useLogout } from "../../auth/useLogout";
 
 export function AdminDashboardPage() {
-  const { auth } = useAuth();
-  const storeUser = useAuthSession(auth, (state) => state.user);
+  const storeUser = useAuthSession(authClient, (state) => state.user);
   const { data } = useCurrentUser();
   const user = data ?? storeUser;
   const logout = useLogout();
@@ -50,7 +50,9 @@ export function AdminDashboardPage() {
         {!user.emailVerifiedAt ? (
           <Alert variant="warning">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span>Verify your email to finish securing your admin account.</span>
+              <span>
+                Verify your email to finish securing your admin account.
+              </span>
               <Link
                 to="/verify-email"
                 className={buttonVariants({ size: "sm" })}
