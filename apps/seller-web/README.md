@@ -1,6 +1,6 @@
 # apps/seller-web — seller-web
 
-Vite + React + React Router SPA. Dev port `5173`, origin `http://seller.localhost:5173`.
+Vite + React + TanStack Router SPA. Dev port `5173`, origin `http://seller.localhost:5173`.
 
 - Uses a distinct dev hostname and per-surface cookies
   (`seller_access`/`seller_refresh`) set by identity-service, so seller and

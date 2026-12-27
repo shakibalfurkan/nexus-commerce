@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+} from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
@@ -12,13 +17,12 @@ import {
 } from "@nexus/contracts";
 import { isAuthApiError, useAuthSession } from "@nexus/auth-client";
 import { Alert } from "@nexus/ui/components/alert";
-import { env } from "../../../env";
-import { CURRENT_USER_QUERY_KEY, useAuth } from "../AppProviders";
-import {
-  AuthCard,
-  AuthFormSkeleton,
-  AuthShell,
-} from "../components/AuthLayout";
+import { env } from "../../../../env";
+import { queryClient } from "@/lib/queryClient";
+import { authClient } from "../authClient";
+import { CURRENT_USER_QUERY_KEY } from "../useCurrentUser";
+import type { LoginSearch } from "../schemas";
+import { AuthCard, AuthFormSkeleton } from "../components/AuthCard";
 import { AppTextField, SubmitButton } from "../components/FormControls";
 
 interface LoginErrorState {
@@ -27,21 +31,19 @@ interface LoginErrorState {
   email?: string;
 }
 
-export function LoginPage() {
-  const { auth, queryClient } = useAuth();
+export function LoginPage({ search }: { search: LoginSearch }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams] = useSearchParams();
-  const status = useAuthSession(auth, (state) => state.status);
+  const status = useAuthSession(authClient, (state) => state.status);
   const [serverError, setServerError] = useState<LoginErrorState | null>(null);
 
-  const state = location.state as { from?: unknown } | null;
+  const state = location.state as { from?: unknown } | undefined;
   const nextPath =
     state && typeof state.from === "string"
       ? safeNextPath(state.from, "/")
       : "/";
   const customerAppUrl = env.VITE_CUSTOMER_APP_URL.replace(/\/+$/, "");
-  const becomeSellerBanner = searchParams.get("from") === "become-seller";
+  const becomeSellerBanner = search.from === "become-seller";
 
   const {
     register,
@@ -55,12 +57,12 @@ export function LoginPage() {
   });
 
   const mutation = useMutation({
-    mutationFn: (values: LoginInput) => auth.login(values),
+    mutationFn: (values: LoginInput) => authClient.login(values),
     onSuccess: (user) => {
       queryClient.clear();
       queryClient.setQueryData(CURRENT_USER_QUERY_KEY, user);
       toast.success("Signed in.");
-      navigate(nextPath, { replace: true });
+      navigate({ href: nextPath, replace: true });
     },
     onError: (error) => {
       if (!isAuthApiError(error)) {
@@ -101,11 +103,7 @@ export function LoginPage() {
   });
 
   if (status === "loading") {
-    return (
-      <AuthShell>
-        <AuthFormSkeleton />
-      </AuthShell>
-    );
+    return <AuthFormSkeleton />;
   }
 
   if (status === "authenticated") {
@@ -113,7 +111,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthShell>
+    <>
       <AuthCard
         title="Seller sign in"
         description="Sign in to your Nexus seller dashboard."
@@ -134,15 +132,15 @@ export function LoginPage() {
             Your seller account is ready. Sign in to continue.
           </Alert>
         ) : null}
-        {searchParams.get("logout") === "success" ? (
+        {search.logout === "success" ? (
           <Alert variant="default">You have been signed out.</Alert>
         ) : null}
-        {searchParams.get("reset") === "success" ? (
+        {search.reset === "success" ? (
           <Alert variant="success">
             Password reset successfully. Sign in with your new password.
           </Alert>
         ) : null}
-        {searchParams.get("restored") === "success" ? (
+        {search.restored === "success" ? (
           <Alert variant="success">
             Your account has been restored. You can sign in again.
           </Alert>
@@ -153,7 +151,8 @@ export function LoginPage() {
               <p>{serverError.message}</p>
               {serverError.code === ERROR_CODES.ACCOUNT_DELETED ? (
                 <Link
-                  to={`/restore?email=${encodeURIComponent(serverError.email ?? "")}`}
+                  to="/restore"
+                  search={{ email: serverError.email ?? "" }}
                   className="inline-flex font-medium underline underline-offset-4"
                 >
                   Restore your account
@@ -215,7 +214,7 @@ export function LoginPage() {
           Can&apos;t sign in?{" "}
           <Link
             to="/restore"
-            className="font-medium text-foreground underline-offset-4 hover:underline"
+            className="font-medium text-foreground underline-offset-4 hover:text-foreground hover:underline"
           >
             Restore a deleted account
           </Link>
@@ -229,6 +228,6 @@ export function LoginPage() {
           Visit the customer storefront
         </a>
       </p>
-    </AuthShell>
+    </>
   );
 }

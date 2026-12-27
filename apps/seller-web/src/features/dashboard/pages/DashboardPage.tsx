@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link } from "@tanstack/react-router";
 import { USER_ROLES } from "@nexus/contracts";
 import { useAuthSession } from "@nexus/auth-client";
 import { Alert } from "@nexus/ui/components/alert";
@@ -11,13 +11,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@nexus/ui/components/card";
-import { env } from "../../env";
-import { useAuth, useCurrentUser } from "../auth/AppProviders";
-import { useLogout } from "../auth/useLogout";
+import { env } from "../../../../env";
+import { authClient } from "../../auth/authClient";
+import { useCurrentUser } from "../../auth/useCurrentUser";
+import { useLogout } from "../../auth/useLogout";
 
 export function DashboardPage() {
-  const { auth } = useAuth();
-  const storeUser = useAuthSession(auth, (state) => state.user);
+  const storeUser = useAuthSession(authClient, (state) => state.user);
   const { data } = useCurrentUser();
   const user = data ?? storeUser;
   const logout = useLogout();

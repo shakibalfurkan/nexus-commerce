@@ -49,6 +49,7 @@ export interface AuthClient {
   readonly store: SessionStore;
   readonly api: AxiosInstance;
   hydrate(): Promise<void>;
+  ensureSession(): Promise<void>;
   login(input: LoginInput): Promise<UserResponse>;
   register(input: RegistrationInput): Promise<UserResponse>;
   logout(): Promise<void>;
@@ -182,7 +183,8 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
     if (refreshInFlight) return refreshInFlight;
 
     const execute = async (): Promise<void> => {
-      const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+      const locks =
+        typeof navigator !== "undefined" ? navigator.locks : undefined;
       if (locks) {
         await locks.request(`nexus:auth-refresh:${clientType}`, () =>
           performRefresh(),
@@ -267,6 +269,15 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
 
   let hydratePromise: Promise<void> | null = null;
 
+  function hydrate(): Promise<void> {
+    if (!hydratePromise) {
+      hydratePromise = hydrateInternal().finally(() => {
+        hydratePromise = null;
+      });
+    }
+    return hydratePromise;
+  }
+
   async function hydrateInternal(): Promise<void> {
     store.getState().setLoading();
     let refreshConflict = false;
@@ -312,13 +323,12 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
     store,
     api,
 
-    hydrate() {
-      if (!hydratePromise) {
-        hydratePromise = hydrateInternal().finally(() => {
-          hydratePromise = null;
-        });
+    hydrate,
+
+    async ensureSession() {
+      if (store.getState().status === "loading") {
+        await hydrate();
       }
-      return hydratePromise;
     },
 
     async login(input) {
@@ -431,8 +441,4 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
 }
 
 // Re-export types used by app forms without exposing axios internals.
-export type {
-  AdminInviteAcceptPayload,
-  InviteValidation,
-  RefreshResponse,
-};
+export type { AdminInviteAcceptPayload, InviteValidation, RefreshResponse };
