@@ -122,18 +122,14 @@ duplicated per-service. See ADR 0009.
 
 ## Frontend
 
-Skeleton loading matching real content shape — never a generic spinner (spinners
-only for button-submit states). Three apps: storefront (`apps/customer-web`), seller
-dashboard (`apps/seller-web`), admin dashboard (`apps/admin-web`) — admin never shares
-an origin or bundle with seller. Storefront: SSR/server components by default,
-strong CWV, WCAG 2.2 AA. Dashboards: typed API client + React Query (no fetch in
-JSX); seller/admin isolation enforced server-side, never only in the UI.
-Dashboards call the gateway through same-origin `/api/*` rewrites so each app
-owns its cookie jar; auth routes stay per surface (no customer/seller merge).
-Shared frontend packages start with `packages/ui` and `packages/api-client`
-only — add another only when duplication actually appears. shadcn/ui lives only
-in `packages/ui`, never per-app. Motion is default everywhere; GSAP +
-ScrollTrigger reserved for storefront marketing/hero moments only.
+Three separate apps: `apps/customer-web` (Next.js App Router, SSR-first,
+SEO/perf-critical), `apps/seller-web`, and `apps/admin-web` (React + Vite SPAs,
+separate origins and bundles; admin never shares an origin or bundle with
+seller). The source of truth for frontend stack, folder structure, routing,
+forms, state, and shared packages is `docs/frontend-guide.md`. TanStack Router
+choice for the dashboards: `docs/decisions/0013-tanstack-router-dashboards.md`.
+Server-side permission checks remain mandatory; frontend guards only control
+what the user sees.
 
 ## Code Quality
 
@@ -146,10 +142,11 @@ File naming: camelCase for all source files under `apps/`, `services/`,
 (e.g. `resendEmailProvider.ts`, `emailProviderInterface.ts`,
 `kafkaMessageTypes.ts`). Suffix roles MAY stay as a single dot-suffix
 (`.interface`, `.error`, `.types`, `.config`) to mark kind, but the base name
-is camelCase. Exception: React components stay PascalCase `.tsx`; config
-`.json` and framework barrels are out of scope. No filename-lint plugin is
-configured in the toolchain, so this is a documented manual convention —
-enforce on review.
+is camelCase. Exception: React components stay PascalCase `.tsx`; route files
+and URL folders follow the URL/framework conventions in
+`docs/frontend-guide.md`; config `.json` and framework barrels are out of
+scope. No filename-lint plugin is configured in the toolchain, so this is a
+documented manual convention — enforce on review.
 
 ## Money (order-service payments module)
 

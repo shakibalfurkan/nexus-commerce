@@ -2,6 +2,12 @@
 
 Vite + React + TanStack Router SPA. Dev port `5173`, origin `http://seller.localhost:5173`.
 
+- Routing: TanStack Router file-based routes live in `src/routes/`, with
+  `src/routeTree.gen.ts` generated and committed. Auth routes use the `_auth`
+  layout, the protected dashboard guard is in `src/routes/_dashboard/route.tsx`,
+  login redirects preserve `location.state.from`, and unknown URLs render
+  `NotFound`.
+
 - Uses a distinct dev hostname and per-surface cookies
   (`seller_access`/`seller_refresh`) set by identity-service, so seller and
   admin sessions do not collide on `localhost` (cookies ignore ports).

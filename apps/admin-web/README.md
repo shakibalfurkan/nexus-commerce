@@ -2,6 +2,12 @@
 
 Vite + React + TanStack Router SPA. Dev port `5174`, origin `http://admin.localhost:5174`.
 
+- Routing: TanStack Router file-based routes live in `src/routes/`, with
+  `src/routeTree.gen.ts` generated and committed. Auth routes use the `_auth`
+  layout (`accept-invite` is public), the admin guard is in
+  `src/routes/_dashboard/route.tsx`, login redirects preserve
+  `location.state.from`, and unknown URLs render `NotFound`.
+
 - Separate origin and bundle from seller-web; admin sessions use
   `admin_access`/`admin_refresh` cookies and never collide with seller's
   `seller_access`/`seller_refresh` cookies (host-only across
