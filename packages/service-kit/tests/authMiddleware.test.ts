@@ -74,6 +74,47 @@ describe("createAuthMiddleware", () => {
     expect(sellerReq).toMatchObject({ user: { role: "SELLER" } });
   });
 
+  it("selects the cookie matching X-Client-Type when multiple surfaces share a host", async () => {
+    const req = {
+      headers: { "x-client-type": "admin-web" },
+      cookies: {
+        customer_access: sign({
+          id: "customer-1",
+          activeRole: "CUSTOMER",
+          surface: "customer-web",
+        }),
+        seller_access: sign({
+          id: "seller-1",
+          activeRole: "SELLER",
+          surface: "seller-web",
+        }),
+        admin_access: sign({
+          id: "admin-1",
+          activeRole: "ADMIN",
+          surface: "admin-web",
+        }),
+      },
+    };
+    await run(authenticate, req);
+    expect(req).toMatchObject({ user: { id: "admin-1", role: "ADMIN" } });
+  });
+
+  it("does not fall back to another surface's cookie when X-Client-Type is set", async () => {
+    const req = {
+      headers: { "x-client-type": "admin-web" },
+      cookies: {
+        seller_access: sign({
+          id: "seller-1",
+          activeRole: "SELLER",
+          surface: "seller-web",
+        }),
+      },
+    };
+    await expect(run(authenticate, req)).rejects.toMatchObject({
+      statusCode: 401,
+    });
+  });
+
   it("rejects a cookie whose token belongs to another surface", async () => {
     const req = {
       headers: {},
