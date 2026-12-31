@@ -109,7 +109,7 @@ apps/seller-web/
 │   │   │   └── useLogout.ts
 │   │   ├── dashboard/pages/DashboardPage.tsx
 │   │   └── shop/ products/ orders/ payouts/    # later
-│   ├── components/feedback/          # RouteError, NotFound, PageLoader
+│   ├── components/feedback/          # RouteError, NotFound (PageLoader lives in @nexus/web-shared)
 │   └── lib/queryClient.ts
 └── env.ts, vite.config.ts, vercel.json, index.html ...
 ```
@@ -220,14 +220,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 Move existing code first and keep behaviour, URLs and query parameter names the same.
 
-- [ ] Record baseline typecheck, lint, test and build results for all three apps
-- [ ] seller-web: move files, switch to TanStack Router, remove React Router
-- [ ] admin-web: the same, then delete `RequireRole` and React Router from `@nexus/auth-client`
-- [ ] Add Vitest to both dashboards, covering guard decisions and search schemas
-- [ ] Move identical dashboard components into `packages/web-shared`, as a separate commit
-- [ ] customer-web: move `app`, `features`, `lib`, `env.ts` and `proxy.ts` into `src/`, add `error.tsx` and `not-found.tsx`
-- [ ] customer-web: update the `@/` alias, `components.json` and test paths
-- [ ] Update AGENTS.md and README routing notes, add a short ADR in `docs/decisions/`, delete `docs/frontend-structure.md`
+- [x] Record baseline typecheck, lint, test and build results for all three apps
+- [x] seller-web: move files, switch to TanStack Router, remove React Router
+- [x] admin-web: the same, then delete `RequireRole` and React Router from `@nexus/auth-client`
+- [x] Add Vitest to both dashboards, covering guard decisions and search schemas
+- [x] Move identical dashboard components into `packages/web-shared`, as a separate commit
+- [x] customer-web: move `app`, `features`, `lib`, `env.ts` and `proxy.ts` into `src/`, add `error.tsx` and `not-found.tsx`
+- [x] customer-web: update the `@/` alias, `components.json` and test paths
+- [x] Update AGENTS.md and README routing notes, add a short ADR in `docs/decisions/`, delete `docs/frontend-structure.md`
 
 Commit after each step. Stop if a step fails its checks.
 
