@@ -107,8 +107,8 @@ const reinstateUser = catchAsync(async (req: Request, res: Response) => {
 });
 
 const getUserMe = catchAsync(async (req: Request, res: Response) => {
-  const id = req.user!.id;
-  const result = await UserService.getUserById(id);
+  const result =
+    req.activeAccount ?? (await UserService.getUserById(req.user!.id));
   if (!result) {
     sendResponse(res, {
       statusCode: 404,

@@ -46,6 +46,7 @@ export function requireActiveAccount() {
     }
 
     req.user = { id: user.id, email: user.email, role: req.user!.role };
+    req.activeAccount = user;
     next();
   };
 }
