@@ -8,7 +8,6 @@ import { registrationSchema, type RegistrationInput } from "@nexus/contracts";
 import { isAuthApiError, useAuthSession } from "@nexus/auth-client";
 import { queryClient } from "@/lib/queryClient";
 import { authClient } from "../authClient";
-import { CURRENT_USER_QUERY_KEY } from "../useCurrentUser";
 import {
   AuthCard,
   AuthFormSkeleton,
@@ -44,9 +43,8 @@ export function RegisterPage() {
 
   const mutation = useMutation({
     mutationFn: (values: RegistrationInput) => authClient.register(values),
-    onSuccess: (user) => {
+    onSuccess: () => {
       queryClient.clear();
-      queryClient.setQueryData(CURRENT_USER_QUERY_KEY, user);
       toast.success("Seller account created. Check your email for the code.");
       navigate({
         to: "/verify-email",
@@ -83,6 +81,11 @@ export function RegisterPage() {
   }
 
   if (status === "authenticated") {
+    // Let mutation.onSuccess navigate to /verify-email?welcome=1 when this
+    // render was triggered by submitting the registration form.
+    if (mutation.isPending || mutation.isSuccess) {
+      return <AuthFormSkeleton />;
+    }
     return <Navigate to="/" replace />;
   }
 

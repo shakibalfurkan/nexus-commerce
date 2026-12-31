@@ -13,13 +13,10 @@ import {
 } from "@nexus/ui/components/card";
 import { env } from "../../../../env";
 import { authClient } from "../../auth/authClient";
-import { useCurrentUser } from "../../auth/useCurrentUser";
 import { useLogout } from "../../auth/useLogout";
 
 export function DashboardPage() {
-  const storeUser = useAuthSession(authClient, (state) => state.user);
-  const { data } = useCurrentUser();
-  const user = data ?? storeUser;
+  const user = useAuthSession(authClient, (state) => state.user);
   const logout = useLogout();
   const customerAppUrl = env.VITE_CUSTOMER_APP_URL.replace(/\/+$/, "");
 

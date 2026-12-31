@@ -1,9 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
-import type { UserResponse } from "@nexus/contracts";
 import { authClient } from "@/features/auth/authClient";
-import { CURRENT_USER_QUERY_KEY } from "@/features/auth/useCurrentUser";
 import { queryClient } from "@/lib/queryClient";
 
 export function Providers({ children }: { children: ReactNode }) {
@@ -17,10 +15,6 @@ export function Providers({ children }: { children: ReactNode }) {
         ) {
           queryClient.clear();
         }
-        queryClient.setQueryData<UserResponse>(
-          CURRENT_USER_QUERY_KEY,
-          state.user,
-        );
         return;
       }
       if (

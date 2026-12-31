@@ -20,7 +20,6 @@ import { Alert } from "@nexus/ui/components/alert";
 import { env } from "../../../../env";
 import { queryClient } from "@/lib/queryClient";
 import { authClient } from "../authClient";
-import { CURRENT_USER_QUERY_KEY } from "../useCurrentUser";
 import type { LoginSearch } from "../schemas";
 import {
   AuthCard,
@@ -64,9 +63,8 @@ export function LoginPage({ search }: { search: LoginSearch }) {
 
   const mutation = useMutation({
     mutationFn: (values: LoginInput) => authClient.login(values),
-    onSuccess: (user) => {
+    onSuccess: () => {
       queryClient.clear();
-      queryClient.setQueryData(CURRENT_USER_QUERY_KEY, user);
       toast.success("Signed in.");
       navigate({ href: nextPath, replace: true });
     },
@@ -113,7 +111,12 @@ export function LoginPage({ search }: { search: LoginSearch }) {
   }
 
   if (status === "authenticated") {
-    return <Navigate to="/" replace />;
+    // Let mutation.onSuccess run its single navigate(nextPath) call when this
+    // render was triggered by submitting the login form.
+    if (mutation.isPending || mutation.isSuccess) {
+      return <AuthFormSkeleton />;
+    }
+    return <Navigate to="/" href={nextPath} replace />;
   }
 
   return (
