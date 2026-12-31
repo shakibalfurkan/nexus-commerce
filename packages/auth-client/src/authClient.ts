@@ -179,6 +179,8 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
     );
   }
 
+  const REFRESH_LOCK_TIMEOUT_MS = 10_000;
+
   function refreshOnce(): Promise<void> {
     if (refreshInFlight) return refreshInFlight;
 
@@ -186,10 +188,35 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       const locks =
         typeof navigator !== "undefined" ? navigator.locks : undefined;
       if (locks) {
-        await locks.request(`nexus:auth-refresh:${clientType}`, () =>
-          performRefresh(),
+        const controller = new AbortController();
+        const timer = setTimeout(
+          () => controller.abort(),
+          REFRESH_LOCK_TIMEOUT_MS,
         );
-        return;
+        try {
+          await locks.request(
+            `nexus:auth-refresh:${clientType}`,
+            { signal: controller.signal },
+            async () => {
+              // Only guard lock acquisition; performRefresh has its own axios timeout.
+              clearTimeout(timer);
+              await performRefresh();
+            },
+          );
+          return;
+        } catch (error) {
+          if (controller.signal.aborted) {
+            throw new AuthApiError({
+              status: 0,
+              message: "Session refresh timed out. Please try again.",
+              code: "REFRESH_LOCK_TIMEOUT",
+              fieldErrors: {},
+            });
+          }
+          throw error;
+        } finally {
+          clearTimeout(timer);
+        }
       }
       await performRefresh();
     };
