@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
@@ -76,17 +76,31 @@ export function RegisterPage() {
     },
   });
 
+  const guestRedirectArmedRef = useRef(false);
+  useEffect(() => {
+    if (status !== "authenticated") {
+      guestRedirectArmedRef.current = false;
+      return;
+    }
+    // Let mutation.onSuccess navigate to /verify-email?welcome=1 when this
+    // render was triggered by submitting the registration form.
+    if (mutation.isPending || mutation.isSuccess) {
+      return;
+    }
+    if (guestRedirectArmedRef.current) return;
+    guestRedirectArmedRef.current = true;
+    void navigate({ to: "/", replace: true });
+  }, [mutation.isPending, mutation.isSuccess, navigate, status]);
+
   if (status === "loading") {
     return <AuthFormSkeleton />;
   }
 
   if (status === "authenticated") {
-    // Let mutation.onSuccess navigate to /verify-email?welcome=1 when this
-    // render was triggered by submitting the registration form.
-    if (mutation.isPending || mutation.isSuccess) {
-      return <AuthFormSkeleton />;
-    }
-    return <Navigate to="/" replace />;
+    // The effect above performs the single redirect when the session flips
+    // while this page is mounted; the skeleton also covers the submit race
+    // so mutation.onSuccess runs its own navigate exactly once.
+    return <AuthFormSkeleton />;
   }
 
   return (

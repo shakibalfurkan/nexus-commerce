@@ -1,10 +1,5 @@
-import { useState } from "react";
-import {
-  Link,
-  Navigate,
-  useLocation,
-  useNavigate,
-} from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
@@ -36,17 +31,23 @@ interface LoginErrorState {
   email?: string;
 }
 
+/** Splits a safe internal path (pathname + query + hash) for typed navigation. */
+function parseInternalPath(path: string) {
+  const url = new URL(path, "https://nexus.invalid");
+  return {
+    to: url.pathname,
+    search: Object.fromEntries(url.searchParams),
+    hash: url.hash ? url.hash.slice(1) : undefined,
+  };
+}
+
 export function LoginPage({ search }: { search: LoginSearch }) {
   const navigate = useNavigate();
   const location = useLocation();
   const status = useAuthSession(authClient, (state) => state.status);
   const [serverError, setServerError] = useState<LoginErrorState | null>(null);
 
-  const state = location.state as { from?: unknown } | undefined;
-  const nextPath =
-    state && typeof state.from === "string"
-      ? safeNextPath(state.from, "/")
-      : "/";
+  const nextPath = safeNextPath(location.state?.from, "/");
   const customerAppUrl = env.VITE_CUSTOMER_APP_URL.replace(/\/+$/, "");
   const becomeSellerBanner = search.from === "become-seller";
 
@@ -66,7 +67,7 @@ export function LoginPage({ search }: { search: LoginSearch }) {
     onSuccess: () => {
       queryClient.clear();
       toast.success("Signed in.");
-      navigate({ href: nextPath, replace: true });
+      navigate({ ...parseInternalPath(nextPath), replace: true });
     },
     onError: (error) => {
       if (!isAuthApiError(error)) {
@@ -106,17 +107,31 @@ export function LoginPage({ search }: { search: LoginSearch }) {
     },
   });
 
+  const guestRedirectArmedRef = useRef(false);
+  useEffect(() => {
+    if (status !== "authenticated") {
+      guestRedirectArmedRef.current = false;
+      return;
+    }
+    // Let mutation.onSuccess run its single navigate(nextPath) call when this
+    // render was triggered by submitting the login form.
+    if (mutation.isPending || mutation.isSuccess) {
+      return;
+    }
+    if (guestRedirectArmedRef.current) return;
+    guestRedirectArmedRef.current = true;
+    void navigate({ ...parseInternalPath(nextPath), replace: true });
+  }, [mutation.isPending, mutation.isSuccess, navigate, nextPath, status]);
+
   if (status === "loading") {
     return <AuthFormSkeleton />;
   }
 
   if (status === "authenticated") {
-    // Let mutation.onSuccess run its single navigate(nextPath) call when this
-    // render was triggered by submitting the login form.
-    if (mutation.isPending || mutation.isSuccess) {
-      return <AuthFormSkeleton />;
-    }
-    return <Navigate to="/" href={nextPath} replace />;
+    // The effect above performs the single redirect when the session flips
+    // while this page is mounted; the skeleton also covers the submit race
+    // so mutation.onSuccess runs its own navigate(nextPath) exactly once.
+    return <AuthFormSkeleton />;
   }
 
   return (
