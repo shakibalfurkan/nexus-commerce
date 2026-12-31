@@ -1,0 +1,29 @@
+{
+  "name": "@nexus/web-shared",
+  "version": "0.0.0",
+  "description": "Shared dashboard components for seller-web and admin-web (no router imports)",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./components/*": "./src/components/*.tsx"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nexus/auth-client": "workspace:*",
+    "@nexus/ui": "workspace:*",
+    "react": "^19.3.1",
+    "react-hook-form": "^7.94.0"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "typescript": "^6.0.3"
+  }
+}

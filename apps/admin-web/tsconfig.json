@@ -5,8 +5,18 @@
     "moduleResolution": "Bundler",
     "types": ["vite/client"],
     "noEmit": true,
-    "strictNullChecks": true
+    "strictNullChecks": true,
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   },
-  "include": ["src", "api", "env.ts", "vite.config.ts"],
+  "include": [
+    "src",
+    "api",
+    "env.ts",
+    "vite.config.ts",
+    "tests",
+    "vitest.config.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

@@ -18,7 +18,8 @@ An event-driven multivendor e-commerce platform built as TypeScript microservice
 ```mermaid
 flowchart TB
   CW["customer-web<br/>Next.js"] --> GW
-  DASH["dashboard<br/>React: sellers + admins"] --> GW
+  SELLER["seller-web<br/>React + TanStack Router"] --> GW
+  ADMIN["admin-web<br/>React + TanStack Router"] --> GW
   GW["api-gateway"] --> ID["identity-service"]
   GW --> CAT["catalog-service"]
   GW --> ORD["order-service"]
@@ -40,30 +41,31 @@ flowchart TB
 | Service                | Responsibility                                                                                                                                                 | Database                            |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
 | `api-gateway`          | Single public entrypoint: routing, CORS, rate limiting, signed internal calls                                                                                  | None                                |
-| `identity-service`     | Registration, login, OTP, password reset, JWT and refresh rotation, profiles, roles, account delete/restore, admin operations, central DLQ storage and redrive | Neon PostgreSQL (`neondb`), Redis     |
-| `notification-service` | Consumes domain events, sends email via Resend, idempotency, retries, audit log                                                                                | Neon PostgreSQL (`neondb`)            |
+| `identity-service`     | Registration, login, OTP, password reset, JWT and refresh rotation, profiles, roles, account delete/restore, admin operations, central DLQ storage and redrive | Neon PostgreSQL (`neondb`), Redis   |
+| `notification-service` | Consumes domain events, sends email via Resend, idempotency, retries, audit log                                                                                | Neon PostgreSQL (`neondb`)          |
 | `catalog-service`      | Shops, products, product attributes, reviews, store settings                                                                                                   | MongoDB Atlas                       |
-| `order-service`        | Cart, orders, seller sub-orders, inventory, Stripe test-mode payments and an immutable payment ledger (payments module, append-only DB ledger)                   | PostgreSQL `order_db`, Redis (cart) |
+| `order-service`        | Cart, orders, seller sub-orders, inventory, Stripe test-mode payments and an immutable payment ledger (payments module, append-only DB ledger)                 | PostgreSQL `order_db`, Redis (cart) |
 
 All services expose REST APIs, validated with Zod at every boundary.
 
 ## Frontends
 
-| App            | Stack                 | Audience                                             |
-| -------------- | --------------------- | ---------------------------------------------------- |
-| `customer-web` | Next.js, SSR-first    | Customers: browse shops and products, cart, checkout |
-| `dashboard`    | React, TanStack Query | Sellers and admins, with role-based routes           |
+| App            | Stack                                        | Audience                                              |
+| -------------- | -------------------------------------------- | ----------------------------------------------------- |
+| `customer-web` | Next.js App Router, SSR-first                | Customers: browse shops and products, cart, checkout  |
+| `seller-web`   | React, Vite, TanStack Router, TanStack Query | Sellers: store, products, orders, payouts             |
+| `admin-web`    | React, Vite, TanStack Router, TanStack Query | Admins: users, invites, shop moderation, dead letters |
 
-The dashboard is a single app. Seller routes cover store, products, and orders. Admin routes cover users, shop moderation, and the dead-letter queue.
+The two dashboards are separate Vite apps on separate origins and bundles, with file-based TanStack Router routes, typed search params and route guards. See `docs/frontend-guide.md` for the frontend structure rules and `docs/decisions/0013-tanstack-router-dashboards.md` for the router choice.
 
 ## Data stores
 
-| Store                                         | Provider | Used for                                     |
-| --------------------------------------------- | -------- | -------------------------------------------- |
-| PostgreSQL (one database per service)         | Neon     | `neondb` (identity, notification), `order_db` (order) |
-| MongoDB                                       | Atlas M0 | `catalog_db`                                 |
-| Redis                                         | Upstash  | Refresh tokens, rate limiting, cart, caching |
-| Kafka                                         | Aiven    | `domain-events`, `dead-letter-queue`         |
+| Store                                 | Provider | Used for                                              |
+| ------------------------------------- | -------- | ----------------------------------------------------- |
+| PostgreSQL (one database per service) | Neon     | `neondb` (identity, notification), `order_db` (order) |
+| MongoDB                               | Atlas M0 | `catalog_db`                                          |
+| Redis                                 | Upstash  | Refresh tokens, rate limiting, cart, caching          |
+| Kafka                                 | Aiven    | `domain-events`, `dead-letter-queue`                  |
 
 Key patterns are one database per service and no cross-service database reads. Services talk through API calls or Kafka events only.
 
@@ -90,15 +92,15 @@ Event types are lowercase and dot-separated, for example `user.registered`, `use
 
 Trade-offs are recorded in [`docs/adr`](docs/adr):
 
-| ADR  | Decision                                                                                                                                        |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0001 | Outbox delivery strategy — uniform shared engine (superseded by 0009)                                                                           |
-| 0002 | Role-specific auth flows, admin invites, and role sync                                                                                          |
-| 0007 | Account deletion lifecycle: 30-day owner restore, 60-day admin restore                                                                          |
-| 0008 | Super-admin bootstrap                                                                                                                           |
-| 0009 | Event-triggered outbox delivery on Neon (supersedes 0001)                                                                                       |
-| 0010 | catalog-service on MongoDB; Mongoose adapter for the shared outbox engine                                                                       |
-| 0011 | order-service payments module, shared Postgres schema, derived reservations, Stripe test mode                                                   |
+| ADR  | Decision                                                                                      |
+| ---- | --------------------------------------------------------------------------------------------- |
+| 0001 | Outbox delivery strategy — uniform shared engine (superseded by 0009)                         |
+| 0002 | Role-specific auth flows, admin invites, and role sync                                        |
+| 0007 | Account deletion lifecycle: 30-day owner restore, 60-day admin restore                        |
+| 0008 | Super-admin bootstrap                                                                         |
+| 0009 | Event-triggered outbox delivery on Neon (supersedes 0001)                                     |
+| 0010 | catalog-service on MongoDB; Mongoose adapter for the shared outbox engine                     |
+| 0011 | order-service payments module, shared Postgres schema, derived reservations, Stripe test mode |
 
 The project uses microservices on purpose, to practice distributed patterns. At this scale, a modular monolith would also be a reasonable choice.
 
@@ -108,7 +110,8 @@ The project uses microservices on purpose, to practice distributed patterns. At 
 nexus-commerce/
 ├── apps/
 │   ├── customer-web/
-│   └── dashboard/
+│   ├── seller-web/
+│   └── admin-web/
 ├── services/
 │   ├── api-gateway/
 │   ├── identity-service/
@@ -122,7 +125,9 @@ nexus-commerce/
 │   ├── redis/
 │   ├── errors/
 │   ├── config/
-│   └── ui/                # shared UI components
+│   ├── ui/                # shared UI primitives
+│   ├── auth-client/       # dashboard session, refresh and role helpers
+│   └── web-shared/        # shared dashboard components (router-free)
 ├── docs/adr/
 ├── AGENTS.md
 └── turbo.json
@@ -186,35 +191,35 @@ webhook forwarding and payment details.
 
 Common environment variables (each service has its own `.env.example`):
 
-| Variable                                           | Purpose                                           |
-| -------------------------------------------------- | ------------------------------------------------- |
-| `DATABASE_URL`                                     | Neon pooled connection string used at runtime     |
-| `DIRECT_DATABASE_URL`                              | Neon direct connection string used by Prisma CLI  |
-| `DB_POOL_MAX`                                      | Prisma pool size per service (default 10)         |
-| `OUTBOX_SWEEP_INTERVAL_MS`                         | Fallback outbox sweep interval (default 20 min)   |
-| `REDIS_DATABASE_URL`                               | Redis connection                                  |
-| `KAFKA_BROKER`, `KAFKA_USERNAME`, `KAFKA_PASSWORD` | Kafka credentials                                 |
+| Variable                                           | Purpose                                          |
+| -------------------------------------------------- | ------------------------------------------------ |
+| `DATABASE_URL`                                     | Neon pooled connection string used at runtime    |
+| `DIRECT_DATABASE_URL`                              | Neon direct connection string used by Prisma CLI |
+| `DB_POOL_MAX`                                      | Prisma pool size per service (default 10)        |
+| `OUTBOX_SWEEP_INTERVAL_MS`                         | Fallback outbox sweep interval (default 20 min)  |
+| `REDIS_DATABASE_URL`                               | Redis connection                                 |
+| `KAFKA_BROKER`, `KAFKA_USERNAME`, `KAFKA_PASSWORD` | Kafka credentials                                |
 
 Secrets for JWT signing, internal request signing, and the email provider are documented in each `.env.example`.
 
 ## Project status
 
-| Area                                                            | Status         |
-| --------------------------------------------------------------- | -------------- |
-| Registration, login, JWT, refresh rotation with reuse detection | ✅ Done        |
-| OTP email verification and password reset                       | ✅ Done        |
-| Shared transactional outbox and DLQ publishing                  | ✅ Done        |
-| Notification service (Resend, idempotency, retries)             | ✅ Done        |
-| Redis sliding-window rate limiting                              | ✅ Done        |
-| Merge auth and user into `identity-service`                     | ✅ Done        |
-| Account delete and restore lifecycle                            | ✅ Done        |
-| Central DLQ storage and admin redrive                           | ✅ Done        |
-| `api-gateway`                                                   | ✅ Done        |
-| `catalog-service`                                               | ✅ Done        |
-| `order-service`                                                 | ✅ Done        |
-| `customer-web`, `dashboard`                                     | 📋 Planned     |
+| Area                                                            | Status                     |
+| --------------------------------------------------------------- | -------------------------- |
+| Registration, login, JWT, refresh rotation with reuse detection | ✅ Done                    |
+| OTP email verification and password reset                       | ✅ Done                    |
+| Shared transactional outbox and DLQ publishing                  | ✅ Done                    |
+| Notification service (Resend, idempotency, retries)             | ✅ Done                    |
+| Redis sliding-window rate limiting                              | ✅ Done                    |
+| Merge auth and user into `identity-service`                     | ✅ Done                    |
+| Account delete and restore lifecycle                            | ✅ Done                    |
+| Central DLQ storage and admin redrive                           | ✅ Done                    |
+| `api-gateway`                                                   | ✅ Done                    |
+| `catalog-service`                                               | ✅ Done                    |
+| `order-service`                                                 | ✅ Done                    |
+| `customer-web`, `dashboard`                                     | 📋 Planned                 |
 | Automated tests (per-service unit + gated integration) and CI   | 🚧 Tests added; CI planned |
-| Deployment (Render for services, Vercel for frontends)          | 📋 Planned     |
+| Deployment (Render for services, Vercel for frontends)          | 📋 Planned                 |
 
 ## License
 

@@ -48,9 +48,23 @@ export function createAuthMiddleware(
     next: NextFunction,
   ): void => {
     const cookies = (req as TRequestWithCookies).cookies;
-    const cookieEntry = SURFACE_ACCESS_COOKIES.find(
-      (entry) => Boolean(cookies?.[entry.name]),
-    );
+    const requestedClientType = req.headers["x-client-type"];
+    const clientSurface = Array.isArray(requestedClientType)
+      ? requestedClientType[0]
+      : requestedClientType;
+    const matchedSurfaceEntry = clientSurface
+      ? SURFACE_ACCESS_COOKIES.find((entry) => entry.surface === clientSurface)
+      : undefined;
+
+    // When a proxy identifies the surface via X-Client-Type, read only that
+    // surface's cookie so sibling dashboards sharing a host (e.g. localhost
+    // on different ports) cannot shadow each other. Fall back to scanning all
+    // surface cookies only when no known surface header is present.
+    const cookieEntry = matchedSurfaceEntry
+      ? cookies?.[matchedSurfaceEntry.name]
+        ? matchedSurfaceEntry
+        : undefined
+      : SURFACE_ACCESS_COOKIES.find((entry) => Boolean(cookies?.[entry.name]));
     const token =
       (cookieEntry ? cookies?.[cookieEntry.name] : undefined) ||
       req.headers.authorization?.split(" ")[1];

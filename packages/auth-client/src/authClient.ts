@@ -49,6 +49,7 @@ export interface AuthClient {
   readonly store: SessionStore;
   readonly api: AxiosInstance;
   hydrate(): Promise<void>;
+  ensureSession(): Promise<void>;
   login(input: LoginInput): Promise<UserResponse>;
   register(input: RegistrationInput): Promise<UserResponse>;
   logout(): Promise<void>;
@@ -178,16 +179,44 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
     );
   }
 
+  const REFRESH_LOCK_TIMEOUT_MS = 10_000;
+
   function refreshOnce(): Promise<void> {
     if (refreshInFlight) return refreshInFlight;
 
     const execute = async (): Promise<void> => {
-      const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+      const locks =
+        typeof navigator !== "undefined" ? navigator.locks : undefined;
       if (locks) {
-        await locks.request(`nexus:auth-refresh:${clientType}`, () =>
-          performRefresh(),
+        const controller = new AbortController();
+        const timer = setTimeout(
+          () => controller.abort(),
+          REFRESH_LOCK_TIMEOUT_MS,
         );
-        return;
+        try {
+          await locks.request(
+            `nexus:auth-refresh:${clientType}`,
+            { signal: controller.signal },
+            async () => {
+              // Only guard lock acquisition; performRefresh has its own axios timeout.
+              clearTimeout(timer);
+              await performRefresh();
+            },
+          );
+          return;
+        } catch (error) {
+          if (controller.signal.aborted) {
+            throw new AuthApiError({
+              status: 0,
+              message: "Session refresh timed out. Please try again.",
+              code: "REFRESH_LOCK_TIMEOUT",
+              fieldErrors: {},
+            });
+          }
+          throw error;
+        } finally {
+          clearTimeout(timer);
+        }
       }
       await performRefresh();
     };
@@ -267,6 +296,15 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
 
   let hydratePromise: Promise<void> | null = null;
 
+  function hydrate(): Promise<void> {
+    if (!hydratePromise) {
+      hydratePromise = hydrateInternal().finally(() => {
+        hydratePromise = null;
+      });
+    }
+    return hydratePromise;
+  }
+
   async function hydrateInternal(): Promise<void> {
     store.getState().setLoading();
     let refreshConflict = false;
@@ -312,13 +350,12 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
     store,
     api,
 
-    hydrate() {
-      if (!hydratePromise) {
-        hydratePromise = hydrateInternal().finally(() => {
-          hydratePromise = null;
-        });
+    hydrate,
+
+    async ensureSession() {
+      if (store.getState().status === "loading") {
+        await hydrate();
       }
-      return hydratePromise;
     },
 
     async login(input) {
@@ -431,8 +468,4 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
 }
 
 // Re-export types used by app forms without exposing axios internals.
-export type {
-  AdminInviteAcceptPayload,
-  InviteValidation,
-  RefreshResponse,
-};
+export type { AdminInviteAcceptPayload, InviteValidation, RefreshResponse };

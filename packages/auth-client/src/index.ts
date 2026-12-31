@@ -3,17 +3,8 @@ export {
   type AuthClient,
   type AuthClientOptions,
 } from "./authClient";
-export {
-  AuthApiError,
-  isAuthApiError,
-  normalizeAxiosError,
-} from "./errors";
-export {
-  RequireRole,
-  hasAllowedRole,
-  useAuthSession,
-  type RequireRoleProps,
-} from "./RequireRole";
+export { AuthApiError, isAuthApiError, normalizeAxiosError } from "./errors";
+export { hasAllowedRole, useAuthSession } from "./session";
 export { shouldSkipRefresh } from "./refreshPolicy";
 export {
   createSessionStore,
