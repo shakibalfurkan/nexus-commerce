@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { redirect } from "@tanstack/react-router";
 import {
   hasAllowedRole,
   useAuthSession,
@@ -34,6 +35,33 @@ export function decideRoleGuard(
   }
 
   return { kind: "redirect-login" };
+}
+
+/**
+ * Shared `beforeLoad` for role-guarded routes: wait for the session check,
+ * then send signed-out visitors to login (keeping the attempted URL).
+ * Denied/session-error outcomes are rendered by the route component, so
+ * `beforeLoad` stays side-effect free apart from the session read.
+ */
+export function createRoleGuardBeforeLoad(allowedRoles: readonly UserRole[]) {
+  return async ({
+    location,
+  }: {
+    location: { pathname: string; searchStr: string };
+  }) => {
+    await authClient.ensureSession();
+    const decision = decideRoleGuard(
+      authClient.store.getState(),
+      allowedRoles,
+    );
+    if (decision.kind === "redirect-login") {
+      throw redirect({
+        to: "/login",
+        state: { from: `${location.pathname}${location.searchStr}` },
+        replace: true,
+      });
+    }
+  };
 }
 
 export type GuestGuardDecision = "allow" | "redirect-home";
