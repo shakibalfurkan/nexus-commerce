@@ -12,13 +12,10 @@ import {
   CardTitle,
 } from "@nexus/ui/components/card";
 import { authClient } from "../../auth/authClient";
-import { useCurrentUser } from "../../auth/useCurrentUser";
 import { useLogout } from "../../auth/useLogout";
 
 export function AdminDashboardPage() {
-  const storeUser = useAuthSession(authClient, (state) => state.user);
-  const { data } = useCurrentUser();
-  const user = data ?? storeUser;
+  const user = useAuthSession(authClient, (state) => state.user);
   const logout = useLogout();
 
   if (!user) return null;

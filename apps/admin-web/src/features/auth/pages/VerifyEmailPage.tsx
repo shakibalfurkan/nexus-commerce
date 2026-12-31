@@ -8,9 +8,7 @@ import { verifyEmailSchema, type VerifyEmailInput } from "@nexus/contracts";
 import { isAuthApiError, useAuthSession } from "@nexus/auth-client";
 import { Alert } from "@nexus/ui/components/alert";
 import { Button } from "@nexus/ui/components/button";
-import { queryClient } from "@/lib/queryClient";
 import { authClient } from "../authClient";
-import { CURRENT_USER_QUERY_KEY } from "../useCurrentUser";
 import type { VerifyEmailSearch } from "../schemas";
 import { AuthCard } from "@nexus/web-shared/components/AuthCard";
 import {
@@ -37,8 +35,7 @@ export function VerifyEmailPage({ search }: { search: VerifyEmailSearch }) {
   const verifyMutation = useMutation({
     mutationFn: (values: VerifyEmailInput) =>
       authClient.verifyEmail(values.otp),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(CURRENT_USER_QUERY_KEY, updated);
+    onSuccess: () => {
       toast.success("Email verified.");
       navigate({ to: "/", replace: true });
     },
