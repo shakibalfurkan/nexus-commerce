@@ -22,7 +22,7 @@ export function DashboardPage() {
   const isSeller = user.role.includes(USER_ROLES.SELLER);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <PageHeader
         title="Seller dashboard"
         description={`Welcome back, ${user.name}.`}
@@ -56,7 +56,7 @@ export function DashboardPage() {
           </div>
           <div className="grid gap-1">
             <span className="text-muted-foreground">Email</span>
-            <span className="font-medium break-all">{user.email}</span>
+            <span className="font-medium break-words">{user.email}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-muted-foreground">Roles</span>

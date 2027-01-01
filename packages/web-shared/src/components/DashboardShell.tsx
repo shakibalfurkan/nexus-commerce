@@ -45,7 +45,7 @@ export function DashboardShell<To extends string>({
       <SidebarProvider defaultOpen={defaultOpen}>
         <AppSidebar {...sidebarProps} />
         <SidebarInset id="main-content" tabIndex={-1} className="min-w-0">
-          <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-6">
+          <header className="sticky top-0 z-10 flex min-h-12 shrink-0 items-center gap-2 border-b bg-background/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-6">
             <SidebarTrigger className="-ml-1" />
             <Separator orientation="vertical" className="mr-1 h-4" />
             {breadcrumbs.length > 0 ? (
@@ -55,13 +55,16 @@ export function DashboardShell<To extends string>({
                     <Fragment key={`${crumb.label}-${index}`}>
                       {index > 0 ? <BreadcrumbSeparator /> : null}
                       <BreadcrumbItem>
-                        {crumb.to !== undefined &&
-                        index < breadcrumbs.length - 1 ? (
+                        {index === breadcrumbs.length - 1 ? (
+                          <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
+                        ) : crumb.to !== undefined ? (
                           <BreadcrumbLink render={sidebarProps.renderLink(crumb.to)}>
                             {crumb.label}
                           </BreadcrumbLink>
                         ) : (
-                          <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
+                          <span className="truncate text-foreground">
+                            {crumb.label}
+                          </span>
                         )}
                       </BreadcrumbItem>
                     </Fragment>

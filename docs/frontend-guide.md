@@ -31,7 +31,7 @@ These are the rules for all frontend work in `apps/`. There are three separate a
 | `@nexus/contracts`    | Form and API Zod schemas                                                                                                                                        |
 | `@nexus/auth-client`  | Browser auth: axios, refresh, session store, role helpers. No router imports                                                                                    |
 | `@nexus/ui`           | shadcn primitives                                                                                                                                               |
-| `packages/web-shared` | Components both dashboards use, such as AuthCard and FormControls. No router imports: pass links as props or children. Include it in Tailwind’s source scanning |
+| `packages/web-shared` | Components both dashboards use, such as AuthCard, FormControls, AppSidebar, DashboardShell, NavUser and PageHeader. No router imports: pass links as props or `renderLink`. Include it in Tailwind’s source scanning |
 
 ## customer-web structure
 
@@ -90,7 +90,7 @@ apps/seller-web/
 │   ├── app/
 │   │   ├── providers.tsx
 │   │   ├── router.tsx
-│   │   └── layouts/                  # AuthLayout; DashboardLayout and Sidebar later
+│   │   └── layouts/                  # AuthLayout, DashboardLayout, navConfig
 │   ├── routes/                       # URL, guard and search schema only
 │   │   ├── __root.tsx
 │   │   ├── _auth/                    # route, login, register, forgot-password, reset-password, restore
